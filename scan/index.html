@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Scan">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; media-src 'self' blob: mediastream:">
-<title>Scan</title>
+<title>TEST Scan</title>
 <style>
   * { box-sizing: border-box; margin: 0 }
   body { font: 17px/1.35 -apple-system, system-ui, sans-serif; background: #111; color: #fff;
@@ -19,21 +19,26 @@
   video { width: 100%; height: 100%; object-fit: cover; display: block }
   #frame { position: absolute; top: 50%; left: 50%; width: min(62vw, 36vh); aspect-ratio: 1;
     transform: translate(-50%, -50%); border: 3px solid rgba(255,255,255,.8); border-radius: 18px }
+  #flash { position: absolute; inset: 0; opacity: 0; pointer-events: none }
   #start { position: absolute; inset: 0; width: 100%; border: 0; background: #111; font-size: 24px; font-weight: 600; padding: 24px }
   #bar { position: absolute; left: 12px; right: 12px; top: calc(12px + env(safe-area-inset-top)); display: flex; gap: 8px; align-items: center }
   .pill { min-height: 44px; padding: 0 16px; border: 0; border-radius: 22px; background: rgba(0,0,0,.65); display: flex; align-items: center }
   #state { flex: 1; font-size: 15px } #state.warn { background: #9a4d00 }
-  #panel { padding: 16px 18px calc(16px + env(safe-area-inset-bottom)); background: #222; min-height: 210px }
+  #panel { padding: 16px 18px calc(16px + env(safe-area-inset-bottom)); background: #222; min-height: 250px }
   #panel.ok { background: #0b6b35 } #panel.again { background: #9a4d00 } #panel.new { background: #1c4f9c } #panel.bad { background: #8c1d1d }
   #verdict { font-weight: 600 }
   #big { font-size: 32px; line-height: 1.15; font-weight: 700; overflow-wrap: anywhere; margin: 4px 0 }
-  #last { font-size: 21px; margin-top: 6px }
+  #last { font-size: 21px; margin-top: 6px; white-space: pre-line }
   #find { position: absolute; inset: 0; background: #111; padding: calc(12px + env(safe-area-inset-top)) 14px 14px; display: flex; flex-direction: column; gap: 10px; z-index: 2 }
   #find div { display: flex; gap: 8px }
   #q { flex: 1; min-width: 0; min-height: 48px; padding: 0 14px; border: 1px solid #777; border-radius: 12px; background: #222 }
   #hits { list-style: none; padding: 0; overflow: auto; flex: 1 }
   #hits button { width: 100%; text-align: left; padding: 12px 6px; border: 0; border-bottom: 1px solid #333; background: none }
   #hits small { display: block; color: #bbb }
+  #enter { position: absolute; inset: 0; background: #111; padding: calc(80px + env(safe-area-inset-top)) 24px 24px; display: flex; flex-direction: column; gap: 14px; z-index: 3 }
+  #enter label { font-size: 24px; font-weight: 600 }
+  #code { min-height: 56px; padding: 0 14px; border: 1px solid #777; border-radius: 12px; background: #222; font-size: 24px; text-transform: uppercase }
+  #enter button { min-height: 56px; border: 0; border-radius: 12px; background: #0b6b35; font-weight: 600 }
   [hidden] { display: none !important }
 </style>
 </head>
@@ -41,6 +46,7 @@
 <div id="cam">
   <video id="v" playsinline muted autoplay></video>
   <div id="frame"></div>
+  <div id="flash"></div>
   <button id="start">Tap to start</button>
   <div id="bar">
     <div id="state" class="pill" role="status">Starting</div>
@@ -51,6 +57,12 @@
 <div id="panel" aria-live="assertive">
   <div id="verdict"></div><div id="big">Ready</div><div id="info">Hold a badge in the square.</div><div id="last"></div>
 </div>
+<form id="enter" hidden>
+  <label for="code">Access code</label>
+  <input id="code" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX">
+  <button>Continue</button>
+  <div id="askmsg" role="alert"></div>
+</form>
 <div id="find" hidden>
   <div><input id="q" type="search" placeholder="Part of the name" autocomplete="off" autocorrect="off"><button id="close" class="pill">Close</button></div>
   <ul id="hits"></ul>
@@ -59,9 +71,9 @@
 <script>
 (function () {
   var $ = function (id) { return document.getElementById(id); };
-  // Private link: ...#u=<deployment id>&k=<code>. The part after # never leaves the phone.
-  var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = link.get("k") || "";
-  var ready = /^[\w-]{20,}$/.test(dep) && key;
+  // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
+  var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
+  var ready = /^[\w-]{20,}$/.test(dep);
   var API = "https://script.google.com/macros/s/" + dep + "/exec";
   var SIZE = 640, GONE_MS = 600, REFRESH_MS = 180000;
   var video = $("v"), canvas = document.createElement("canvas"), ctx = canvas.getContext("2d", { willReadFrequently: true });
@@ -73,7 +85,8 @@
   function load(name, fallback) { name = MEM + name; try { return JSON.parse(localStorage.getItem(name)) || fallback; } catch (e) { return fallback; } }
   function store(name, value) { name = MEM + name; try { localStorage.setItem(name, JSON.stringify(value)); return true; } catch (e) { return false; } }
   var queue = load("queue", []), list = load("list", { people: [], last: {} }), mine = load("mine", {});
-  var byId = {}, listAt = 0, sending = false, problem = "";
+  var reads = {}, byId = {}, listAt = 0, sending = false, problem = "";
+  key = link.get("k") || load("key", ""); // test page only: the code may be in the link
   function index() { byId = {}; list.people.forEach(function (p) { byId[p[0]] = p; }); }
   index();
 
@@ -81,14 +94,25 @@
   function stamp(d) { return d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()) + " " + two(d.getHours()) + ":" + two(d.getMinutes()) + ":" + two(d.getSeconds()); }
   function lastFor(id) { var a = list.last[id] || "", b = mine[id] || ""; return a > b ? a : b; }
   function when(s) {
-    var p = s.split(/[- :]/).map(Number), d = new Date(p[0], p[1] - 1, p[2]), t = new Date(); t.setHours(0, 0, 0, 0);
-    var n = Math.round((t - d) / 86400000);
-    var day = d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
-    return day + (n === 0 ? " (today)" : n === 1 ? " (yesterday)" : " (" + n + " days ago)");
+    var p = s.split(/[- :]/).map(Number), t = new Date(), d = new Date(p[0], p[1] - 1, p[2]);
+    var n = Math.round((new Date(t.getFullYear(), t.getMonth(), t.getDate()) - d) / 86400000);
+    return "Last visit: " + d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }) +
+      "\n" + n + (n === 1 ? " day" : " days") + " since last visit";
+  }
+  // The last day before today: the sheet may know today's scan already
+  function earlier(id, today) {
+    var a = list.last[id] || "", b = (list.before || {})[id] || "";
+    return a && a.slice(0, 10) < today ? a : b;
   }
   function show(cls, verdict, big, info, last) {
     $("panel").className = cls; $("verdict").textContent = verdict; $("big").textContent = big;
     $("info").textContent = info || ""; $("last").textContent = last || "";
+  }
+  // Seen on every read, also when the text stays the same and the phone is silent
+  function flash() {
+    $("flash").style.background = getComputedStyle($("panel")).backgroundColor;
+    $("flash").animate([{ opacity: 0.9 }, { opacity: 0.9, offset: 0.3 }, { opacity: 0 }], 600);
+    $("panel").animate([{ filter: "brightness(2)" }, { filter: "brightness(1)" }], 600);
   }
   function state() {
     var t = problem || (queue.length ? queue.length + " waiting to be sent" : listAt ? "All saved" : "Connecting");
@@ -109,22 +133,25 @@
     var id = badgeId(code), now = stamp(new Date()), who = id || "code:" + code.slice(0, 200), before = lastFor(who), p = id && byId[id];
     var name = p ? p[1] + (p[2] ? " (" + p[2] + ")" : "") : id ? "Number " + id : "Unknown code";
     var info = p ? [p[3], p[4] && "Room " + p[4]].filter(Boolean).join(" · ") : "";
+    var old = earlier(who, now.slice(0, 10));
+    reads[who] = (reads[who] || 0) + 1;
     if (before.slice(0, 10) === now.slice(0, 10)) {
-      show("again", "Already scanned today", name, info, before.length > 10 ? "At " + before.slice(11, 16) : "Marked today");
-      beep(440, 2); return;
+      show("again", "Already scanned today", name, info, (before.length > 10 ? "At " + before.slice(11, 16) : "Marked today") +
+        (reads[who] > 1 ? " · badge read " + reads[who] + " times" : "") + (old ? "\n" + when(old) : ""));
+      flash(); beep(440, 2); return;
     }
     queue.push({ id: "s-" + Date.now().toString(36) + "-" + Array.from(crypto.getRandomValues(new Uint8Array(8)), function (b) { return two(b.toString(16)).slice(-2); }).join(""), code: code, time: now });
     if (!store("queue", queue)) problem = "Phone storage is full";
     mine[who] = now; store("mine", mine);
-    var last = before ? "Last darshan: " + when(before) : "No earlier darshan recorded";
+    var last = old ? when(old) : "No earlier visit recorded";
     if (p) { show("ok", "Give token", name, info, last); beep(880); }
     else if (id) { show("new", "Not on the list. Saved.", name, info, last); beep(660); }
     else { show("bad", "Not one of our badges. Saved.", name, "Use the Name button to find the person."); beep(220); }
-    state(); sync(false);
+    flash(); state(); sync(false);
   }
 
   async function sync(wantList) {
-    if (!ready || sending) return;
+    if (!ready || !key || sending) return;
     sending = true;
     var batch = queue.slice(0, 200), abort = new AbortController(), timer = setTimeout(function () { abort.abort(); }, 30000), again = false;
     try {
@@ -132,7 +159,7 @@
       var r = await fetch(API, { method: "POST", signal: abort.signal, headers: { "Content-Type": "text/plain;charset=utf-8" },
         body: JSON.stringify({ key: key, scans: batch, list: !!wantList }) });
       var d = await r.json();
-      if (!d.ok) throw new Error(d.error === "wrong code" ? "Wrong private code" : "Sheet problem");
+      if (!d.ok) throw new Error(d.error === "wrong code" ? "Wrong access code" : "Sheet problem");
       var saved = {}; d.saved.forEach(function (i) { saved[i] = true; });
       queue = queue.filter(function (s) { return !saved[s.id]; }); store("queue", queue);
       if (d.list) {
@@ -147,6 +174,11 @@
       problem = ""; again = queue.length > 0 && (d.saved.length > 0 || !batch.length);
     } catch (e) {
       problem = /^(Wrong|Sheet)/.test(e.message) ? e.message : "No connection";
+      // Code refused or changed: no names stay here. Unsent scans wait for the new code.
+      if (e.message === "Wrong access code") {
+        key = ""; store("key", ""); list = { people: [], last: {} }; store("list", list); index();
+        stop(); ask("That code is not right. Please type it again.");
+      }
     }
     clearTimeout(timer); sending = false; state();
     if (again) sync(false);
@@ -212,8 +244,20 @@
   $("close").onclick = function () { $("find").hidden = true; };
   $("q").oninput = search;
 
-  if (ready) { $("start").onclick = start; state(); sync(true); }
-  else { $("start").textContent = "Open this page with your private link."; $("state").textContent = "Not connected"; $("search").hidden = true; }
+  function ask(message) { $("askmsg").textContent = message || ""; $("find").hidden = true; $("enter").hidden = false; }
+  $("enter").onsubmit = async function (e) {
+    e.preventDefault();
+    var typed = $("code").value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (!typed || sending) return;
+    key = typed; $("askmsg").textContent = "Checking";
+    await sync(true);
+    if (!key) return; // refused: asked again already
+    if (problem) { key = ""; ask(problem + ". Please try again."); return; }
+    store("key", key); $("code").value = ""; $("enter").hidden = true;
+  };
+
+  if (ready) { $("start").onclick = start; state(); if (key) sync(true); else ask(); }
+  else { $("start").textContent = "Open this page with your link."; $("state").textContent = "Not connected"; $("search").hidden = true; }
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function () {});
 })();
 </script>
