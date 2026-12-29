@@ -67,9 +67,12 @@
   var video = $("v"), canvas = document.createElement("canvas"), ctx = canvas.getContext("2d", { willReadFrequently: true });
   var stream, track, audio, session = 0, light = false, current = null, lastSeen = 0;
 
-  function load(name, fallback) { try { return JSON.parse(localStorage.getItem(name)) || fallback; } catch (e) { return fallback; } }
-  function store(name, value) { try { localStorage.setItem(name, JSON.stringify(value)); return true; } catch (e) { return false; } }
-  var queue = load("scan.queue", []), list = load("scan.list", { people: [], last: {} }), mine = load("scan.mine", {});
+  // Each link keeps its own memory, so scans for one sheet never reach another
+  var MEM = "scan." + dep.slice(-16) + ".";
+  ["queue", "list", "mine"].forEach(function (n) { try { localStorage.removeItem("scan." + n); } catch (e) { /* no storage */ } });
+  function load(name, fallback) { name = MEM + name; try { return JSON.parse(localStorage.getItem(name)) || fallback; } catch (e) { return fallback; } }
+  function store(name, value) { name = MEM + name; try { localStorage.setItem(name, JSON.stringify(value)); return true; } catch (e) { return false; } }
+  var queue = load("queue", []), list = load("list", { people: [], last: {} }), mine = load("mine", {});
   var byId = {}, listAt = 0, sending = false, problem = "";
   function index() { byId = {}; list.people.forEach(function (p) { byId[p[0]] = p; }); }
   index();
@@ -111,8 +114,8 @@
       beep(440, 2); return;
     }
     queue.push({ id: "s-" + Date.now().toString(36) + "-" + Array.from(crypto.getRandomValues(new Uint8Array(8)), function (b) { return two(b.toString(16)).slice(-2); }).join(""), code: code, time: now });
-    if (!store("scan.queue", queue)) problem = "Phone storage is full";
-    mine[who] = now; store("scan.mine", mine);
+    if (!store("queue", queue)) problem = "Phone storage is full";
+    mine[who] = now; store("mine", mine);
     var last = before ? "Last darshan: " + when(before) : "No earlier darshan recorded";
     if (p) { show("ok", "Give token", name, info, last); beep(880); }
     else if (id) { show("new", "Not on the list. Saved.", name, info, last); beep(660); }
@@ -131,8 +134,16 @@
       var d = await r.json();
       if (!d.ok) throw new Error(d.error === "wrong code" ? "Wrong private code" : "Sheet problem");
       var saved = {}; d.saved.forEach(function (i) { saved[i] = true; });
-      queue = queue.filter(function (s) { return !saved[s.id]; }); store("scan.queue", queue);
-      if (d.list) { list = d.list; listAt = Date.now(); store("scan.list", list); index(); }
+      queue = queue.filter(function (s) { return !saved[s.id]; }); store("queue", queue);
+      if (d.list) {
+        list = d.list; listAt = Date.now(); store("list", list); index();
+        // The sheet knows the sent scans now. Forget them here, so that a scan
+        // deleted in the sheet can be made again.
+        var keep = {};
+        Object.keys(mine).forEach(function (w) { if (w.indexOf("code:") === 0) keep[w] = mine[w]; });
+        queue.forEach(function (q) { var w = badgeId(q.code); if (w) keep[w] = mine[w]; });
+        mine = keep; store("mine", mine);
+      }
       problem = ""; again = queue.length > 0 && (d.saved.length > 0 || !batch.length);
     } catch (e) {
       problem = /^(Wrong|Sheet)/.test(e.message) ? e.message : "No connection";
