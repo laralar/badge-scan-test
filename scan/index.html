@@ -88,7 +88,7 @@
   var title = (link.get("n") || "").slice(0, 30);
   if (title) { document.title = title; document.querySelector('meta[name="apple-mobile-web-app-title"]').content = title; }
   var API = "https://script.google.com/macros/s/" + dep + "/exec";
-  var SIZE = 640, GONE_MS = 600, AGAIN_MS = 4000, LATE_MS = 60000, REFRESH_MS = 180000;
+  var SIZE = 640, GONE_MS = 600, AGAIN_MS = 1500, LATE_MS = 60000, REFRESH_MS = 180000;
   var video = $("v"), canvas = document.createElement("canvas"), ctx = canvas.getContext("2d", { willReadFrequently: true });
   var stream, track, audio, session = 0, light = false, current = null, lastSeen = 0;
 
@@ -372,7 +372,10 @@
           var hit = r.find(function (x) { return x.isValid && x.text; }), now = performance.now();
           // A badge still in view after an undo is not a new scan
           if (ret && ret !== "scan") hit = null;
-          if (hit && skip && now - skip.at < AGAIN_MS && badgeId(hit.text) === skip.who) { skip.at = now; current = hit.text; }
+          if (hit && skip && now - skip.at < AGAIN_MS && badgeId(hit.text) === skip.who) {
+            skip.at = now; current = hit.text; skip.since = skip.since || now;
+            if (!skip.told && now - skip.since > 1200) { skip.told = true; $("last").textContent = "To scan this badge again, take it away for 2 seconds."; }
+          }
           if (hit) { lastSeen = now; if (hit.text !== current) { current = hit.text; if (ret) giveBack(hit.text); else record(hit.text); } }
           else if (current && now - lastSeen > GONE_MS) current = null;
         } catch (e) { stop(); show("bad", "Reader problem", "Tap to start again", String(e && e.message || e)); }
