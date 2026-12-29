@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Scan">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; media-src 'self' blob: mediastream:">
+<title>Scan</title>
+<style>
+  * { box-sizing: border-box; margin: 0 }
+  body { font: 17px/1.35 -apple-system, system-ui, sans-serif; background: #111; color: #fff;
+    height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden }
+  button, input { font: inherit; color: inherit }
+  #cam { position: relative; flex: 1; min-height: 0; background: #000 }
+  video { width: 100%; height: 100%; object-fit: cover; display: block }
+  #frame { position: absolute; top: 50%; left: 50%; width: min(62vw, 36vh); aspect-ratio: 1;
+    transform: translate(-50%, -50%); border: 3px solid rgba(255,255,255,.8); border-radius: 18px }
+  #start { position: absolute; inset: 0; width: 100%; border: 0; background: #111; font-size: 24px; font-weight: 600; padding: 24px }
+  #bar { position: absolute; left: 12px; right: 12px; top: calc(12px + env(safe-area-inset-top)); display: flex; gap: 8px; align-items: center }
+  .pill { min-height: 44px; padding: 0 16px; border: 0; border-radius: 22px; background: rgba(0,0,0,.65); display: flex; align-items: center }
+  #state { flex: 1; font-size: 15px } #state.warn { background: #9a4d00 }
+  #panel { padding: 16px 18px calc(16px + env(safe-area-inset-bottom)); background: #222; min-height: 210px }
+  #panel.ok { background: #0b6b35 } #panel.again { background: #9a4d00 } #panel.new { background: #1c4f9c } #panel.bad { background: #8c1d1d }
+  #verdict { font-weight: 600 }
+  #big { font-size: 32px; line-height: 1.15; font-weight: 700; overflow-wrap: anywhere; margin: 4px 0 }
+  #last { font-size: 21px; margin-top: 6px }
+  #find { position: absolute; inset: 0; background: #111; padding: calc(12px + env(safe-area-inset-top)) 14px 14px; display: flex; flex-direction: column; gap: 10px; z-index: 2 }
+  #find div { display: flex; gap: 8px }
+  #q { flex: 1; min-width: 0; min-height: 48px; padding: 0 14px; border: 1px solid #777; border-radius: 12px; background: #222 }
+  #hits { list-style: none; padding: 0; overflow: auto; flex: 1 }
+  #hits button { width: 100%; text-align: left; padding: 12px 6px; border: 0; border-bottom: 1px solid #333; background: none }
+  #hits small { display: block; color: #bbb }
+  [hidden] { display: none !important }
+</style>
+</head>
+<body>
+<div id="cam">
+  <video id="v" playsinline muted autoplay></video>
+  <div id="frame"></div>
+  <button id="start">Tap to start</button>
+  <div id="bar">
+    <div id="state" class="pill" role="status">Starting</div>
+    <button id="torch" class="pill" hidden>Light</button>
+    <button id="search" class="pill">Name</button>
+  </div>
+</div>
+<div id="panel" aria-live="assertive">
+  <div id="verdict"></div><div id="big">Ready</div><div id="info">Hold a badge in the square.</div><div id="last"></div>
+</div>
+<div id="find" hidden>
+  <div><input id="q" type="search" placeholder="Part of the name" autocomplete="off" autocorrect="off"><button id="close" class="pill">Close</button></div>
+  <ul id="hits"></ul>
+</div>
+<script src="../zxing-reader.js"></script>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  // Private link: ...#u=<deployment id>&k=<code>. The part after # never leaves the phone.
+  var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = link.get("k") || "";
+  var ready = /^[\w-]{20,}$/.test(dep) && key;
+  var API = "https://script.google.com/macros/s/" + dep + "/exec";
+  var SIZE = 640, GONE_MS = 600, REFRESH_MS = 180000;
+  var video = $("v"), canvas = document.createElement("canvas"), ctx = canvas.getContext("2d", { willReadFrequently: true });
+  var stream, track, audio, session = 0, light = false, current = null, lastSeen = 0;
+
+  function load(name, fallback) { try { return JSON.parse(localStorage.getItem(name)) || fallback; } catch (e) { return fallback; } }
+  function store(name, value) { try { localStorage.setItem(name, JSON.stringify(value)); return true; } catch (e) { return false; } }
+  var queue = load("scan.queue", []), list = load("scan.list", { people: [], last: {} }), mine = load("scan.mine", {});
+  var byId = {}, listAt = 0, sending = false, problem = "";
+  function index() { byId = {}; list.people.forEach(function (p) { byId[p[0]] = p; }); }
+  index();
+
+  function two(n) { return (n < 10 ? "0" : "") + n; }
+  function stamp(d) { return d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()) + " " + two(d.getHours()) + ":" + two(d.getMinutes()) + ":" + two(d.getSeconds()); }
+  function lastFor(id) { var a = list.last[id] || "", b = mine[id] || ""; return a > b ? a : b; }
+  function when(s) {
+    var p = s.split(/[- :]/).map(Number), d = new Date(p[0], p[1] - 1, p[2]), t = new Date(); t.setHours(0, 0, 0, 0);
+    var n = Math.round((t - d) / 86400000);
+    var day = d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+    return day + (n === 0 ? " (today)" : n === 1 ? " (yesterday)" : " (" + n + " days ago)");
+  }
+  function show(cls, verdict, big, info, last) {
+    $("panel").className = cls; $("verdict").textContent = verdict; $("big").textContent = big;
+    $("info").textContent = info || ""; $("last").textContent = last || "";
+  }
+  function state() {
+    var t = problem || (queue.length ? queue.length + " waiting to be sent" : listAt ? "All saved" : "Connecting");
+    if (!problem && !queue.length && listAt) t += " · " + (list.listed || 0) + " on the list";
+    if (problem && queue.length) t += " · " + queue.length + " waiting";
+    $("state").textContent = t; $("state").className = "pill" + (problem ? " warn" : "");
+  }
+  function beep(freq, times) {
+    if (!audio) return;
+    for (var i = 0; i < (times || 1); i++) {
+      var o = audio.createOscillator(), g = audio.createGain(), at = audio.currentTime + i * 0.16;
+      o.frequency.value = freq; g.gain.value = 0.2; o.connect(g); g.connect(audio.destination); o.start(at); o.stop(at + 0.11);
+    }
+  }
+  function badgeId(code) { try { var m = /^(\d+)\|/.exec(atob(code.trim())); return m && String(Number(m[1])); } catch (e) { return null; } }
+
+  function record(code) {
+    var id = badgeId(code), now = stamp(new Date()), who = id || "code:" + code.slice(0, 200), before = lastFor(who), p = id && byId[id];
+    var name = p ? p[1] + (p[2] ? " (" + p[2] + ")" : "") : id ? "Number " + id : "Unknown code";
+    var info = p ? [p[3], p[4] && "Room " + p[4]].filter(Boolean).join(" · ") : "";
+    if (before.slice(0, 10) === now.slice(0, 10)) {
+      show("again", "Already scanned today", name, info, before.length > 10 ? "At " + before.slice(11, 16) : "Marked today");
+      beep(440, 2); return;
+    }
+    queue.push({ id: "s-" + Date.now().toString(36) + "-" + Array.from(crypto.getRandomValues(new Uint8Array(8)), function (b) { return two(b.toString(16)).slice(-2); }).join(""), code: code, time: now });
+    if (!store("scan.queue", queue)) problem = "Phone storage is full";
+    mine[who] = now; store("scan.mine", mine);
+    var last = before ? "Last darshan: " + when(before) : "No earlier darshan recorded";
+    if (p) { show("ok", "Give token", name, info, last); beep(880); }
+    else if (id) { show("new", "Not on the list. Saved.", name, info, last); beep(660); }
+    else { show("bad", "Not one of our badges. Saved.", name, "Use the Name button to find the person."); beep(220); }
+    state(); sync(false);
+  }
+
+  async function sync(wantList) {
+    if (!ready || sending) return;
+    sending = true;
+    var batch = queue.slice(0, 200), abort = new AbortController(), timer = setTimeout(function () { abort.abort(); }, 30000), again = false;
+    try {
+      // text/plain: the browser may send it without asking the server first
+      var r = await fetch(API, { method: "POST", signal: abort.signal, headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({ key: key, scans: batch, list: !!wantList }) });
+      var d = await r.json();
+      if (!d.ok) throw new Error(d.error === "wrong code" ? "Wrong private code" : "Sheet problem");
+      var saved = {}; d.saved.forEach(function (i) { saved[i] = true; });
+      queue = queue.filter(function (s) { return !saved[s.id]; }); store("scan.queue", queue);
+      if (d.list) { list = d.list; listAt = Date.now(); store("scan.list", list); index(); }
+      problem = ""; again = queue.length > 0 && (d.saved.length > 0 || !batch.length);
+    } catch (e) {
+      problem = /^(Wrong|Sheet)/.test(e.message) ? e.message : "No connection";
+    }
+    clearTimeout(timer); sending = false; state();
+    if (again) sync(false);
+  }
+  setInterval(function () { var stale = Date.now() - listAt > REFRESH_MS; if (queue.length || stale) sync(stale); }, 10000);
+  addEventListener("online", function () { sync(true); });
+
+  ZXingWASM.prepareZXingModule({
+    overrides: { locateFile: function (p, prefix) { return p.endsWith(".wasm") ? "../zxing_reader.wasm" : prefix + p; } }, fireImmediately: true });
+
+  async function loop(mySession) {
+    while (mySession === session) {
+      if (video.readyState >= 2 && video.videoWidth && $("find").hidden) {
+        var side = Math.min(video.videoWidth, video.videoHeight) * 0.8;
+        canvas.width = canvas.height = SIZE;
+        ctx.drawImage(video, (video.videoWidth - side) / 2, (video.videoHeight - side) / 2, side, side, 0, 0, SIZE, SIZE);
+        try {
+          var r = await ZXingWASM.readBarcodes(ctx.getImageData(0, 0, SIZE, SIZE), { formats: ["QRCode"], maxNumberOfSymbols: 1, tryHarder: true });
+          var hit = r.find(function (x) { return x.isValid && x.text; }), now = performance.now();
+          if (hit) { lastSeen = now; if (hit.text !== current) { current = hit.text; record(hit.text); } }
+          else if (current && now - lastSeen > GONE_MS) current = null;
+        } catch (e) { stop(); show("bad", "Reader problem", "Tap to start again", String(e && e.message || e)); }
+      }
+      await new Promise(function (r) { setTimeout(r, 40); });
+    }
+  }
+  function stop() { session++; light = false; if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); $("start").hidden = false; }
+  async function start() {
+    if (!navigator.mediaDevices) { show("bad", "", "No camera here", "Open this page in Safari."); return; }
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume();
+      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+      video.srcObject = stream; await video.play();
+      track = stream.getVideoTracks()[0];
+      $("torch").hidden = !(track.getCapabilities && track.getCapabilities().torch);
+      $("start").hidden = true; loop(++session); sync(true);
+      if (navigator.wakeLock) navigator.wakeLock.request("screen").catch(function () {});
+    } catch (e) {
+      show("bad", "", "Camera did not open", e.name === "NotAllowedError" ? "Allow the camera for this page, then tap again." : e.message);
+    }
+  }
+  $("torch").onclick = function () { light = !light; track.applyConstraints({ advanced: [{ torch: light }] }).catch(function () { $("torch").hidden = true; }); };
+  // iOS stops the camera when the phone locks or the app changes
+  document.addEventListener("visibilitychange", function () { if (document.hidden) stop(); });
+
+  function plain(s) { return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
+  function search() {
+    var words = plain($("q").value).split(/\s+/).filter(Boolean), ul = $("hits"); ul.textContent = "";
+    if (!words.length) return;
+    var hits = list.people.filter(function (p) { var t = plain(p[1] + " " + p[2]); return words.every(function (w) { return t.indexOf(w) >= 0; }); }).slice(0, 40);
+    hits.forEach(function (p) {
+      var li = document.createElement("li"), b = document.createElement("button"), s = document.createElement("small");
+      b.textContent = p[1] + (p[2] ? " (" + p[2] + ")" : ""); s.textContent = [p[3], p[4]].filter(Boolean).join(" · ");
+      b.appendChild(s); li.appendChild(b); ul.appendChild(li);
+      b.onclick = function () {
+        if (!confirm("Mark " + p[1] + " as here today?")) return;
+        $("find").hidden = true; record(btoa(p[0] + "|0|" + Date.now())); // same form as a badge; 0 = found by name
+      };
+    });
+    if (!hits.length) ul.textContent = "Nobody found.";
+  }
+  $("search").onclick = function () { $("q").value = ""; search(); $("find").hidden = false; $("q").focus(); };
+  $("close").onclick = function () { $("find").hidden = true; };
+  $("q").oninput = search;
+
+  if (ready) { $("start").onclick = start; state(); sync(true); }
+  else { $("start").textContent = "Open this page with your private link."; $("state").textContent = "Not connected"; $("search").hidden = true; }
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function () {});
+})();
+</script>
+</body>
+</html>
