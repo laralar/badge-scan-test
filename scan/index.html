@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Scan">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; media-src 'self' blob: mediastream:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; img-src 'self' data:; media-src 'self' blob: mediastream:">
 <title>TEST Scan</title>
 <style>
   * { box-sizing: border-box; margin: 0 }
@@ -21,9 +21,10 @@
     transform: translate(-50%, -50%); border: 3px solid rgba(255,255,255,.8); border-radius: 18px }
   #flash { position: absolute; inset: 0; opacity: 0; pointer-events: none }
   #start { position: absolute; inset: 0; width: 100%; border: 0; background: #111; font-size: 24px; font-weight: 600; padding: 24px }
-  #bar { position: absolute; left: 12px; right: 12px; top: calc(12px + env(safe-area-inset-top)); display: flex; gap: 8px; align-items: center }
+  #bar { position: absolute; left: 12px; right: 12px; top: calc(12px + env(safe-area-inset-top)); display: flex; flex-wrap: wrap; gap: 8px }
+  #bar button { flex: 1; justify-content: center }
   .pill { min-height: 44px; padding: 0 16px; border: 0; border-radius: 22px; background: rgba(0,0,0,.65); display: flex; align-items: center }
-  #state { flex: 1; font-size: 15px } #state.warn { background: #9a4d00 }
+  #state { flex: 1 0 100%; order: 2; font-size: 15px } #state.warn { background: #9a4d00 }
   #panel { padding: 16px 18px calc(16px + env(safe-area-inset-bottom)); background: #222; min-height: 250px }
   #panel.ok { background: #0b6b35 } #panel.again { background: #9a4d00 } #panel.new { background: #1c4f9c } #panel.bad { background: #8c1d1d } #panel.ret { background: #5b2a86 }
   #verdict { font-weight: 600 }
@@ -37,6 +38,7 @@
   #hits { list-style: none; padding: 0; overflow: auto; flex: 1 }
   #hits button { width: 100%; text-align: left; padding: 12px 6px; border: 0; border-bottom: 1px solid #333; background: none }
   #hits small { display: block; color: #bbb }
+  #thumb { position: absolute; right: 12px; bottom: 12px; height: 180px; max-width: 45%; border: 3px solid #fff; border-radius: 12px; pointer-events: none }
   #enter { position: absolute; inset: 0; background: #111; padding: calc(80px + env(safe-area-inset-top)) 24px 24px; display: flex; flex-direction: column; gap: 14px; z-index: 3 }
   #enter label { font-size: 24px; font-weight: 600 }
   #code { min-height: 56px; padding: 0 14px; border: 1px solid #777; border-radius: 12px; background: #222; font-size: 24px; text-transform: uppercase }
@@ -50,10 +52,12 @@
   <video id="v" playsinline muted autoplay></video>
   <div id="frame"></div>
   <div id="flash"></div>
+  <img id="thumb" alt="The picture just taken" hidden>
   <button id="start">Tap to start</button>
   <div id="bar">
     <div id="state" class="pill" role="status">Starting</div>
     <button id="torch" class="pill" hidden>Light</button>
+    <button id="photo" class="pill" hidden>Photo</button>
     <button id="ret" class="pill" hidden>Return</button>
     <button id="search" class="pill">Name</button>
   </div>
@@ -90,7 +94,7 @@
   ["queue", "list", "mine"].forEach(function (n) { try { localStorage.removeItem("scan." + n); } catch (e) { /* no storage */ } });
   function load(name, fallback) { name = MEM + name; try { return JSON.parse(localStorage.getItem(name)) || fallback; } catch (e) { return fallback; } }
   function store(name, value) { name = MEM + name; try { localStorage.setItem(name, JSON.stringify(value)); return true; } catch (e) { return false; } }
-  var queue = load("queue", []), list = load("list", { people: [], last: {} }), mine = load("mine", {}), undos = load("undos", []);
+  var queue = load("queue", []), list = load("list", { people: [], last: {} }), mine = load("mine", {}), undos = load("undos", []), photos = load("photos", []), sendingPhoto = false, waitSince = 0;
   var latest = null, skip = null, ret = "", retDone = null, retTurn = 0, retWho = "", reads = {}, byId = {}, listAt = 0, sending = false, problem = "";
   key = link.get("k") || load("key", ""); // test page only: the code may be in the link
   function index() { byId = {}; list.people.forEach(function (p) { byId[p[0]] = p; }); }
@@ -145,12 +149,15 @@
     $("panel").animate([{ filter: "brightness(2)" }, { filter: "brightness(1)" }], 600);
   }
   function state() {
-    var n = queue.length + undos.length;
+    var n = queue.length + undos.length + photos.length;
     var t = problem || (n ? n + " waiting to be sent" : listAt ? "All saved" : "Connecting");
     if (!problem && !n && listAt) t += " · " + (list.listed || 0) + " on the list";
     if (problem && n) t += " · " + n + " waiting";
     $("state").textContent = t; $("state").className = "pill" + (problem ? " warn" : "");
-    $("ret").hidden = !list.giveBack;
+    $("ret").hidden = !list.giveBack; $("photo").hidden = !list.photos;
+    // Quiet while all is well: only trouble, the start, or something that waits long
+    waitSince = n ? waitSince || Date.now() : 0;
+    $("state").hidden = !problem && !(n && Date.now() - waitSince > 15000) && (!!listAt || !ready);
   }
   function beep(freq, times) {
     if (!audio) return;
@@ -159,7 +166,39 @@
       o.frequency.value = freq; g.gain.value = 0.2; o.connect(g); g.connect(audio.destination); o.start(at); o.stop(at + 0.11);
     }
   }
+  function newId() { return Date.now().toString(36) + "-" + Array.from(crypto.getRandomValues(new Uint8Array(8)), function (b) { return ("0" + b.toString(16)).slice(-2); }).join(""); }
   function badgeId(code) { try { var m = /^(\d+)\|/.exec(atob(code.trim())); return m && String(Number(m[1])); } catch (e) { return null; } }
+
+  // Photo: a picture for somebody to look up later. It is not a visit.
+  $("photo").onclick = function () {
+    if (ret) return;
+    if (!video.videoWidth || !$("start").hidden) { show("bad", "", "Camera is not on", "Tap to start first."); return; }
+    var f = Math.min(1, 720 / Math.max(video.videoWidth, video.videoHeight)), c = document.createElement("canvas");
+    c.width = Math.round(video.videoWidth * f); c.height = Math.round(video.videoHeight * f);
+    c.getContext("2d").drawImage(video, 0, 0, c.width, c.height);
+    var src = c.toDataURL("image/jpeg", 0.75);
+    photos.push({ id: "p-" + newId(), time: stamp(new Date()), note: "", data: src.split(",")[1] });
+    if (!store("photos", photos)) {
+      photos.pop(); store("photos", photos); show("bad", "", "Photo not saved", "This phone has no room for more photos. Wait until it is connected again."); beep(220); return;
+    }
+    latest = null; show("new", "", "Photo saved", "For later, in the Photos tab. It does not count as a visit.");
+    var pic = $("thumb"); pic.src = src; pic.hidden = false; pic.getAnimations().forEach(function (a) { a.cancel(); });
+    pic.animate([{ opacity: 1 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }], 3500).onfinish = function () { pic.hidden = true; pic.removeAttribute("src"); };
+    flash(); beep(660);
+    state(); sendPhotos();
+  };
+  async function sendPhotos() {
+    if (sendingPhoto || !photos.length || !key || !ready) return;
+    sendingPhoto = true;
+    try {
+      while (photos.length) {
+        var d = await call({ photo: photos[0] });
+        if (d.photo !== photos[0].id) break;
+        photos.shift(); store("photos", photos);
+      }
+    } catch (e) { /* tried again every 10 seconds */ }
+    sendingPhoto = false; state();
+  }
 
   // Return: a token comes back, today or days later. This scan is not a visit.
   // ret: "" = normal, "scan" = waiting for the badge, "ask" = question on the screen, "busy"
@@ -239,7 +278,7 @@
       offerUndo(latest && latest.who === who && Date.now() - latest.at < LATE_MS);
       flash(); beep(440, 2); return;
     }
-    var scan = "s-" + Date.now().toString(36) + "-" + Array.from(crypto.getRandomValues(new Uint8Array(8)), function (b) { return two(b.toString(16)).slice(-2); }).join("");
+    var scan = "s-" + newId();
     queue.push({ id: scan, code: code, time: now });
     if (!store("queue", queue)) problem = "Phone storage is full";
     mine[who] = now; store("mine", mine);
@@ -288,8 +327,8 @@
     clearTimeout(timer); sending = false; state();
     if (again) sync(false);
   }
-  setInterval(function () { var stale = Date.now() - listAt > REFRESH_MS; if (queue.length || undos.length || stale) sync(stale); }, 10000);
-  addEventListener("online", function () { sync(true); });
+  setInterval(function () { state(); sendPhotos(); var stale = Date.now() - listAt > REFRESH_MS; if (queue.length || undos.length || stale) sync(stale); }, 10000);
+  addEventListener("online", function () { sendPhotos(); sync(true); });
 
   ZXingWASM.prepareZXingModule({
     overrides: { locateFile: function (p, prefix) { return p.endsWith(".wasm") ? "../zxing_reader.wasm" : prefix + p; } }, fireImmediately: true });
