@@ -97,7 +97,7 @@
   ["queue", "list", "mine"].forEach(function (n) { try { localStorage.removeItem("scan." + n); } catch (e) { /* no storage */ } });
   function load(name, fallback) { name = MEM + name; try { return JSON.parse(localStorage.getItem(name)) || fallback; } catch (e) { return fallback; } }
   function store(name, value) { name = MEM + name; try { localStorage.setItem(name, JSON.stringify(value)); return true; } catch (e) { return false; } }
-  var queue = load("queue", []), list = load("list", { people: [], last: {} }), mine = load("mine", {}), undos = load("undos", []), photos = load("photos", []), sendingPhoto = false, waitSince = 0;
+  var queue = load("queue", []), list = load("list", { people: [], last: {} }), mine = load("mine", {}), undos = load("undos", []), photos = load("photos", []), backs = load("backs", []), sendingBack = false, sendingPhoto = false, waitSince = 0;
   var latest = null, skip = null, ret = "", retDone = null, retTurn = 0, retWho = "", reads = {}, byId = {}, listAt = 0, sending = false, problem = "";
   key = link.get("k") || load("key", ""); // test page only: the code may be in the link
   function index() { byId = {}; list.people.forEach(function (p) { byId[p[0]] = p; }); }
@@ -152,7 +152,7 @@
     $("panel").animate([{ filter: "brightness(2)" }, { filter: "brightness(1)" }], 600);
   }
   function state() {
-    var n = queue.length + undos.length + photos.length;
+    var n = queue.length + undos.length + photos.length + backs.length;
     var t = problem || (n ? n + " waiting to be sent" : listAt ? "All saved" : "Connecting");
     if (!problem && !n && listAt) t += " · " + (list.listed || 0) + " on the list";
     if (problem && n) t += " · " + n + " waiting";
@@ -188,7 +188,7 @@
     var pic = $("thumb"); pic.src = src; pic.hidden = false; pic.getAnimations().forEach(function (a) { a.cancel(); });
     pic.animate([{ opacity: 1 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }], 3500).onfinish = function () { pic.hidden = true; pic.removeAttribute("src"); };
     flash(); beep(660);
-    state(); sendPhotos();
+    state(); sendPhotos(); sendBacks();
   };
   async function sendPhotos() {
     if (sendingPhoto || !photos.length || !key || !ready) return;
@@ -224,41 +224,64 @@
     var id = badgeId(code), p = id && byId[id], turn = ++retTurn;
     if (!id) { show("bad", "Not one of our badges", "Scan another badge", "Or use the Name button."); flash(); beep(220); return; }
     var name = p ? p[1] + (p[2] ? " (" + p[2] + ")" : "") : "Number " + id, info = p ? [p[3], p[4] && "Room " + p[4]].filter(Boolean).join(" · ") : "";
-    retWho = id; ret = "busy"; show("ret", "Return token", name, info, "Looking up the last visit"); flash(); beep(660);
-    function failed(retry) {
-      if (turn !== retTurn) return;
-      show("bad", "Nothing removed yet", name, info, "No connection. Please try again."); question("Try again", retry);
+    retWho = id;
+    function ask(day, byHand) {
+      show("ret", "Return token", name, info, "Remove the visit of " + dayName(day) + "?");
+      question("Yes, remove", function () {
+        endReturn(id);
+        if (byHand) { show("bad", "Please clear " + dayName(day) + " in the sheet", name, info, "That mark was typed by hand, so it was not removed."); flash(); beep(220, 2); return; }
+        dropDay(id, day); store("list", list); store("mine", mine); delete reads[id];
+        backs.push({ id: id, day: day, name: name }); store("backs", backs);
+        show("", "Token returned", name, info, "The visit of " + dayName(day) + " is being removed."); flash(); beep(330);
+        state(); sendBacks();
+      });
     }
+    // The phone knows nearly every last visit; with a time it comes from a scan
+    var last = lastFor(id);
+    if (last) { flash(); beep(660); ask(last.slice(0, 10), last.length <= 10); return; }
     async function look() {
       ret = "busy"; show("ret", "Return token", name, info, "Looking up the last visit");
       try {
-        // This phone's own scans have to be in the sheet first
-        for (var i = 0; i < 40 && (sending || queue.length || undos.length); i++) {
-          if (!sending) { await sync(false); if (problem) throw new Error(problem); }
-          else await new Promise(function (ok) { setTimeout(ok, 500); });
-        }
         var day = (await call({ look: id })).day;
         if (turn !== retTurn) return;
-        if (!day) { show("", "Return token", name, info, "No visit recorded. Nothing to remove."); endReturn(id); return; }
-        show("ret", "Return token", name, info, "Remove the visit of " + dayName(day) + "?");
-        question("Yes, remove", function () { remove(day); });
-      } catch (e) { failed(look); }
-    }
-    async function remove(day) {
-      ret = "busy"; show("ret", "Return token", name, info, "Removing the visit of " + dayName(day));
-      try {
-        var b = (await call({ giveBack: { id: id, day: day } })).back;
-        delete mine[id]; store("mine", mine); delete reads[id];
-        if (b.last) list.last[id] = b.last; else delete list.last[id];
-        if (list.before) { if (b.last && b.last < stamp(new Date()).slice(0, 10)) list.before[id] = b.last; else delete list.before[id]; }
-        store("list", list); listAt = 1; // the next refresh comes soon
+        if (!day) { endReturn(id); show("", "Return token", name, info, "No visit recorded. Nothing to remove."); return; }
+        ask(day, false);
+      } catch (e) {
         if (turn !== retTurn) return;
-        if (b.done) { show("", "Token returned. Visit of " + dayName(day) + " removed.", name, info, b.last ? when(b.last) : "No earlier visit recorded"); beep(330); }
-        else { show("bad", "Please clear " + dayName(day) + " in the sheet", name, info, "That mark was typed by hand, so it was not removed."); beep(220, 2); }
-        flash(); endReturn(id);
-      } catch (e) { failed(function () { remove(day); }); }
+        show("bad", "Nothing removed yet", name, info, "No connection. Please try again."); question("Try again", look);
+      }
     }
-    look();
+    flash(); beep(660); look();
+  }
+  // Take one day away on this phone; the sheet follows with sendBacks
+  function dropDay(id, day) {
+    if ((mine[id] || "").slice(0, 10) === day) delete mine[id];
+    if ((list.last[id] || "").slice(0, 10) !== day) return;
+    if (day === stamp(new Date()).slice(0, 10)) { forget(id); return; }
+    delete list.last[id]; if (list.before) delete list.before[id];
+  }
+  // In the background, after this phone's own scans have reached the sheet
+  async function sendBacks() {
+    if (sendingBack || !backs.length || sending || queue.length || undos.length || !key || !ready) return;
+    sendingBack = true;
+    try {
+      while (backs.length) {
+        var b = backs[0], now = (await call({ look: b.id })).day, note = "", done = null;
+        if (backs[0] !== b) continue; // scanned again meanwhile: the visit counts after all
+        // Another phone may have scanned the person since: never remove an older visit instead
+        if (now > b.day) note = b.name + " was scanned again on " + dayName(now) + ", so nothing was removed. Please tap Return and scan the badge again.";
+        else if (now === b.day) {
+          done = (await call({ giveBack: { id: b.id, day: b.day } })).back;
+          if (!done.done) note = "Please clear " + dayName(b.day) + " for " + b.name + " in the sheet. That mark was typed by hand, so it was not removed.";
+        }
+        if (backs[0] === b) backs.shift();
+        store("backs", backs);
+        var last = done ? done.last : now;
+        if (last && !list.last[b.id]) { list.last[b.id] = last; if (list.before && last < stamp(new Date()).slice(0, 10)) list.before[b.id] = last; store("list", list); }
+        if (note) { beep(220, 2); alert(note); }
+      }
+    } catch (e) { /* tried again every 10 seconds */ }
+    sendingBack = false; state();
   }
   $("yes").onclick = function () { var f = retDone; retDone = null; if (f) f(); };
   function cancel() { endReturn(retWho || (current && badgeId(current))); show("", "", "Ready", "Hold a badge in the square."); }
@@ -285,6 +308,8 @@
     queue.push({ id: scan, code: code, time: now });
     if (!store("queue", queue)) problem = "Phone storage is full";
     mine[who] = now; store("mine", mine);
+    // A return not sent yet and a new visit the same day cancel each other
+    backs = backs.filter(function (b) { return b.id !== who || b.day !== now.slice(0, 10); }); store("backs", backs);
     latest = id ? { id: scan, who: who, time: now, at: Date.now(), name: name, info: info } : null;
     var last = old ? when(old) : "No earlier visit recorded";
     if (p) { show("ok", "Give token", name, info, last); beep(880); }
@@ -310,7 +335,7 @@
       var undone = d.undone || [];
       undos = undos.filter(function (u) { return undone.indexOf(u.id) < 0; }); store("undos", undos);
       if (d.list) {
-        list = d.list; undos.forEach(function (u) { forget(u.who); }); listAt = Date.now(); store("list", list); index();
+        list = d.list; undos.forEach(function (u) { forget(u.who); }); backs.forEach(function (b) { dropDay(b.id, b.day); }); listAt = Date.now(); store("list", list); index();
         // The sheet knows the sent scans now. Forget them here, so that a scan
         // deleted in the sheet can be made again.
         var keep = {};
@@ -328,9 +353,9 @@
       }
     }
     clearTimeout(timer); sending = false; state();
-    if (again) sync(false);
+    if (again) sync(false); else sendBacks();
   }
-  setInterval(function () { state(); sendPhotos(); var stale = Date.now() - listAt > REFRESH_MS; if (queue.length || undos.length || stale) sync(stale); }, 10000);
+  setInterval(function () { state(); sendPhotos(); sendBacks(); var stale = Date.now() - listAt > REFRESH_MS; if (queue.length || undos.length || stale) sync(stale); }, 10000);
   addEventListener("online", function () { sendPhotos(); sync(true); });
 
   ZXingWASM.prepareZXingModule({
