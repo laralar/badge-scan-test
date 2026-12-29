@@ -29,6 +29,7 @@
   #verdict { font-weight: 600 }
   #big { font-size: 32px; line-height: 1.15; font-weight: 700; overflow-wrap: anywhere; margin: 4px 0 }
   #last { font-size: 21px; margin-top: 6px; white-space: pre-line }
+  #undo { display: block; min-height: 52px; margin-top: 12px; padding: 0 22px; border: 2px solid #fff; border-radius: 12px; background: none; font-weight: 600 }
   #find { position: absolute; inset: 0; background: #111; padding: calc(12px + env(safe-area-inset-top)) 14px 14px; display: flex; flex-direction: column; gap: 10px; z-index: 2 }
   #find div { display: flex; gap: 8px }
   #q { flex: 1; min-width: 0; min-height: 48px; padding: 0 14px; border: 1px solid #777; border-radius: 12px; background: #222 }
@@ -56,6 +57,7 @@
 </div>
 <div id="panel" aria-live="assertive">
   <div id="verdict"></div><div id="big">Ready</div><div id="info">Hold a badge in the square.</div><div id="last"></div>
+  <button id="undo" hidden>Undo</button>
 </div>
 <form id="enter" hidden>
   <label for="code">Access code</label>
@@ -75,7 +77,7 @@
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   var ready = /^[\w-]{20,}$/.test(dep);
   var API = "https://script.google.com/macros/s/" + dep + "/exec";
-  var SIZE = 640, GONE_MS = 600, REFRESH_MS = 180000;
+  var SIZE = 640, GONE_MS = 600, AGAIN_MS = 4000, LATE_MS = 60000, REFRESH_MS = 180000;
   var video = $("v"), canvas = document.createElement("canvas"), ctx = canvas.getContext("2d", { willReadFrequently: true });
   var stream, track, audio, session = 0, light = false, current = null, lastSeen = 0;
 
@@ -84,8 +86,8 @@
   ["queue", "list", "mine"].forEach(function (n) { try { localStorage.removeItem("scan." + n); } catch (e) { /* no storage */ } });
   function load(name, fallback) { name = MEM + name; try { return JSON.parse(localStorage.getItem(name)) || fallback; } catch (e) { return fallback; } }
   function store(name, value) { name = MEM + name; try { localStorage.setItem(name, JSON.stringify(value)); return true; } catch (e) { return false; } }
-  var queue = load("queue", []), list = load("list", { people: [], last: {} }), mine = load("mine", {});
-  var reads = {}, byId = {}, listAt = 0, sending = false, problem = "";
+  var queue = load("queue", []), list = load("list", { people: [], last: {} }), mine = load("mine", {}), undos = load("undos", []);
+  var latest = null, skip = null, reads = {}, byId = {}, listAt = 0, sending = false, problem = "";
   key = link.get("k") || load("key", ""); // test page only: the code may be in the link
   function index() { byId = {}; list.people.forEach(function (p) { byId[p[0]] = p; }); }
   index();
@@ -104,7 +106,27 @@
     var a = list.last[id] || "", b = (list.before || {})[id] || "";
     return a && a.slice(0, 10) < today ? a : b;
   }
+  // Undo is for the scan just made on this phone, while that person is on the screen
+  function offerUndo(yes) { $("undo").hidden = !(yes && list.undo && latest); }
+  // The sheet may not know the undo yet: take today away here
+  function forget(who) {
+    var a = list.last[who] || "", b = (list.before || {})[who];
+    if (a.slice(0, 10) !== stamp(new Date()).slice(0, 10)) return;
+    if (b) list.last[who] = b; else delete list.last[who];
+  }
+  $("undo").onclick = function () {
+    if (!latest) return;
+    var s = latest, today = s.time.slice(0, 10); latest = null;
+    undos.push({ id: s.id, who: s.who }); store("undos", undos);
+    if (mine[s.who] === s.time) { delete mine[s.who]; store("mine", mine); }
+    forget(s.who); store("list", list); delete reads[s.who];
+    skip = { who: s.who, at: performance.now() };
+    var old = earlier(s.who, today);
+    show("", "Undone. No token.", s.name, s.info, (old ? when(old) + "\n" : "") + "Changed your mind? Scan the badge again.");
+    flash(); beep(330); state(); sync(false);
+  };
   function show(cls, verdict, big, info, last) {
+    offerUndo(false);
     $("panel").className = cls; $("verdict").textContent = verdict; $("big").textContent = big;
     $("info").textContent = info || ""; $("last").textContent = last || "";
   }
@@ -115,9 +137,10 @@
     $("panel").animate([{ filter: "brightness(2)" }, { filter: "brightness(1)" }], 600);
   }
   function state() {
-    var t = problem || (queue.length ? queue.length + " waiting to be sent" : listAt ? "All saved" : "Connecting");
-    if (!problem && !queue.length && listAt) t += " · " + (list.listed || 0) + " on the list";
-    if (problem && queue.length) t += " · " + queue.length + " waiting";
+    var n = queue.length + undos.length;
+    var t = problem || (n ? n + " waiting to be sent" : listAt ? "All saved" : "Connecting");
+    if (!problem && !n && listAt) t += " · " + (list.listed || 0) + " on the list";
+    if (problem && n) t += " · " + n + " waiting";
     $("state").textContent = t; $("state").className = "pill" + (problem ? " warn" : "");
   }
   function beep(freq, times) {
@@ -138,32 +161,39 @@
     if (before.slice(0, 10) === now.slice(0, 10)) {
       show("again", "Already scanned today", name, info, (before.length > 10 ? "At " + before.slice(11, 16) : "Marked today") +
         (reads[who] > 1 ? " · badge read " + reads[who] + " times" : "") + (old ? "\n" + when(old) : ""));
+      offerUndo(latest && latest.who === who && Date.now() - latest.at < LATE_MS);
       flash(); beep(440, 2); return;
     }
-    queue.push({ id: "s-" + Date.now().toString(36) + "-" + Array.from(crypto.getRandomValues(new Uint8Array(8)), function (b) { return two(b.toString(16)).slice(-2); }).join(""), code: code, time: now });
+    var scan = "s-" + Date.now().toString(36) + "-" + Array.from(crypto.getRandomValues(new Uint8Array(8)), function (b) { return two(b.toString(16)).slice(-2); }).join("");
+    queue.push({ id: scan, code: code, time: now });
     if (!store("queue", queue)) problem = "Phone storage is full";
     mine[who] = now; store("mine", mine);
+    latest = id ? { id: scan, who: who, time: now, at: Date.now(), name: name, info: info } : null;
     var last = old ? when(old) : "No earlier visit recorded";
     if (p) { show("ok", "Give token", name, info, last); beep(880); }
     else if (id) { show("new", "Not on the list. Saved.", name, info, last); beep(660); }
     else { show("bad", "Not one of our badges. Saved.", name, "Use the Name button to find the person."); beep(220); }
-    flash(); state(); sync(false);
+    offerUndo(id); flash(); state(); sync(false);
   }
 
   async function sync(wantList) {
     if (!ready || !key || sending) return;
     sending = true;
-    var batch = queue.slice(0, 200), abort = new AbortController(), timer = setTimeout(function () { abort.abort(); }, 30000), again = false;
+    var batch = queue.slice(0, 200), undo = [], abort = new AbortController(), timer = setTimeout(function () { abort.abort(); }, 30000), again = false;
+    // An undo goes together with its scan or after it, never before
+    undos.forEach(function (u) { if (queue.slice(200).every(function (q) { return q.id !== u.id; })) undo.push(u.id); });
     try {
       // text/plain: the browser may send it without asking the server first
       var r = await fetch(API, { method: "POST", signal: abort.signal, headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify({ key: key, scans: batch, list: !!wantList }) });
+        body: JSON.stringify({ key: key, scans: batch, undo: undo, list: !!wantList }) });
       var d = await r.json();
       if (!d.ok) throw new Error(d.error === "wrong code" ? "Wrong access code" : "Sheet problem");
       var saved = {}; d.saved.forEach(function (i) { saved[i] = true; });
       queue = queue.filter(function (s) { return !saved[s.id]; }); store("queue", queue);
+      var undone = d.undone || [];
+      undos = undos.filter(function (u) { return undone.indexOf(u.id) < 0; }); store("undos", undos);
       if (d.list) {
-        list = d.list; listAt = Date.now(); store("list", list); index();
+        list = d.list; undos.forEach(function (u) { forget(u.who); }); listAt = Date.now(); store("list", list); index();
         // The sheet knows the sent scans now. Forget them here, so that a scan
         // deleted in the sheet can be made again.
         var keep = {};
@@ -171,7 +201,7 @@
         queue.forEach(function (q) { var w = badgeId(q.code); if (w) keep[w] = mine[w]; });
         mine = keep; store("mine", mine);
       }
-      problem = ""; again = queue.length > 0 && (d.saved.length > 0 || !batch.length);
+      problem = ""; again = queue.length + undos.length > 0 && (d.saved.length + undone.length > 0 || !(batch.length + undo.length));
     } catch (e) {
       problem = /^(Wrong|Sheet)/.test(e.message) ? e.message : "No connection";
       // Code refused or changed: no names stay here. Unsent scans wait for the new code.
@@ -183,7 +213,7 @@
     clearTimeout(timer); sending = false; state();
     if (again) sync(false);
   }
-  setInterval(function () { var stale = Date.now() - listAt > REFRESH_MS; if (queue.length || stale) sync(stale); }, 10000);
+  setInterval(function () { var stale = Date.now() - listAt > REFRESH_MS; if (queue.length || undos.length || stale) sync(stale); }, 10000);
   addEventListener("online", function () { sync(true); });
 
   ZXingWASM.prepareZXingModule({
@@ -198,6 +228,8 @@
         try {
           var r = await ZXingWASM.readBarcodes(ctx.getImageData(0, 0, SIZE, SIZE), { formats: ["QRCode"], maxNumberOfSymbols: 1, tryHarder: true });
           var hit = r.find(function (x) { return x.isValid && x.text; }), now = performance.now();
+          // A badge still in view after an undo is not a new scan
+          if (hit && skip && now - skip.at < AGAIN_MS && badgeId(hit.text) === skip.who) { skip.at = now; current = hit.text; }
           if (hit) { lastSeen = now; if (hit.text !== current) { current = hit.text; record(hit.text); } }
           else if (current && now - lastSeen > GONE_MS) current = null;
         } catch (e) { stop(); show("bad", "Reader problem", "Tap to start again", String(e && e.message || e)); }
