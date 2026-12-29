@@ -84,6 +84,9 @@
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   var ready = /^[\w-]{20,}$/.test(dep);
+  // Optional name in the link (#u=...&n=...): offered for the icon on the Home Screen
+  var title = (link.get("n") || "").slice(0, 30);
+  if (title) { document.title = title; document.querySelector('meta[name="apple-mobile-web-app-title"]').content = title; }
   var API = "https://script.google.com/macros/s/" + dep + "/exec";
   var SIZE = 640, GONE_MS = 600, AGAIN_MS = 4000, LATE_MS = 60000, REFRESH_MS = 180000;
   var video = $("v"), canvas = document.createElement("canvas"), ctx = canvas.getContext("2d", { willReadFrequently: true });
