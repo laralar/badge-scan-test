@@ -181,7 +181,10 @@
   }
   // A new distribution on the same day: the count starts again, also in the sheet
   $("zero").onclick = function () {
-    if (!confirm("Start the count again from 0? This is for all phones. Nothing is deleted.")) return;
+    // A number to type: a tap by mistake, or in the pocket, must not do it
+    var no = String(10 + Math.floor(Math.random() * 90)), typed = prompt("Start the count again from 0, on all phones? Nothing is deleted.\n\nTo confirm, type " + no);
+    if (typed === null) return;
+    if (typed.trim() !== no) { alert("That was not " + no + ". The count stays as it is."); return; }
     begin = stamp(new Date()); store("begin", begin); given = [thisDay(), 0]; store("given", given);
     state(); sync(false);
   };
