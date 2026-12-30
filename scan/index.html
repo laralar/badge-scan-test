@@ -340,15 +340,16 @@
     backs = backs.filter(function (b) { return b.id !== who || b.day !== now.slice(0, 10); }); store("backs", backs);
     latest = id ? { id: scan, who: who, time: now, at: Date.now(), name: name, info: info } : null;
     var last = old ? when(old) : "No earlier visit recorded", pic = "";
-    // Nobody we know: a picture by itself, the first time, so that it can be looked up later
-    if (!p && !before && list.photos && video.videoWidth && $("find").hidden) {
+    // A card or badge of somebody we don't know: a picture by itself, the first time.
+    // Never for other QR codes (links, posters)
+    if (id && !p && !before && list.photos && video.videoWidth && $("find").hidden) {
       var c = card && cardOf(code);
-      pic = takePhoto(c ? "Card " + c.no + ", " + c.name + ". Type the International ID in the Cards tab" : id ? "Number " + id + ", not on the list" : "Unknown QR code", true) ? " Photo taken." : "";
+      pic = takePhoto(c ? "Card " + c.no + ", " + c.name + ". Type the International ID in the Cards tab" : "Number " + id + ", not on the list", true) ? " Photo taken." : "";
     }
     if (p) { show("ok", "Give token", name, info, last); beep(880); }
     else if (card) { show("new", (before ? "Card not linked yet. Saved." : "New card. Saved.") + pic, name, "", last); beep(660); }
     else if (id) { show("new", "Not on the list. Saved." + pic, name, info, last); beep(660); }
-    else { show("bad", "Not one of our badges. Saved." + pic, name, "Use the Name button to find the person."); beep(220); }
+    else { show("bad", "Not one of our badges. Saved.", name, "Use the Name button to find the person."); beep(220); }
     offerUndo(id); flash(); state(); sync(false); sendPhotos();
   }
 
