@@ -21,6 +21,7 @@
     transform: translate(-50%, -50%); border: 3px solid rgba(255,255,255,.8); border-radius: 18px }
   #flash { position: absolute; inset: 0; opacity: 0; pointer-events: none }
   #start { position: absolute; inset: 0; width: 100%; border: 0; background: #111; font-size: 24px; font-weight: 600; padding: 24px; white-space: pre-line }
+  #zero { position: absolute; left: 24px; right: 24px; bottom: 24px; min-height: 52px; border: 2px solid #fff; border-radius: 12px; background: #111; font-weight: 600 } #start[hidden] + #zero { display: none }
   #bar { position: absolute; left: 12px; right: 12px; top: calc(12px + env(safe-area-inset-top)); display: flex; flex-wrap: wrap; gap: 8px }
   #bar button { flex: 1; justify-content: center }
   .pill { min-height: 44px; padding: 0 16px; border: 0; border-radius: 22px; background: rgba(0,0,0,.65); display: flex; align-items: center }
@@ -55,6 +56,7 @@
   <div id="flash"></div>
   <img id="thumb" alt="The picture just taken" hidden>
   <button id="start">Tap to start</button>
+  <button id="zero" hidden>Start again from 0</button>
   <div id="bar">
     <div id="state" class="pill" role="status">Starting</div>
     <button id="torch" class="pill" hidden>Light</button>
@@ -101,14 +103,21 @@
   function load(name, fallback) { name = MEM + name; try { return JSON.parse(localStorage.getItem(name)) || fallback; } catch (e) { return fallback; } }
   function store(name, value) { name = MEM + name; try { localStorage.setItem(name, JSON.stringify(value)); return true; } catch (e) { return false; } }
   var queue = load("queue", []), list = load("list", { people: [], last: {} }), mine = load("mine", {}), undos = load("undos", []), photos = load("photos", []), backs = load("backs", []), sendingBack = false, sendingPhoto = false, waitSince = 0;
-  var latest = null, skip = null, busy = 0, hinted = false, about = null, given = load("given", null), recount = false, ret = "", retDone = null, retNo = null, retTurn = 0, retWho = "", reads = {}, byId = {}, listAt = 0, sending = false, problem = "";
+  var latest = null, skip = null, busy = 0, hinted = false, about = null, given = load("given", null), begin = load("begin", ""), recount = false, ret = "", retDone = null, retNo = null, retTurn = 0, retWho = "", reads = {}, byId = {}, listAt = 0, sending = false, problem = "";
   key = link.get("k") || load("key", ""); // test page only: the code may be in the link
   function index() { byId = {}; list.people.forEach(function (p) { byId[p[0]] = p; }); }
   index();
 
   function two(n) { return (n < 10 ? "0" : "") + n; }
   function stamp(d) { return d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()) + " " + two(d.getHours()) + ":" + two(d.getMinutes()) + ":" + two(d.getSeconds()); }
-  function lastFor(id) { var a = list.last[id] || "", b = mine[id] || ""; return a > b ? a : b; }
+  function lastFor(id) { var a = list.last[id] || "", b = mine[id] || "", x = dayOf(a), y = dayOf(b); return x > y || (x === y && a > b) ? a : b; }
+  // The night belongs to the day before, until the hour the sheet says
+  function dayOf(s) {
+    if (s.length < 11 || !list.dayStart) return s.slice(0, 10);
+    var p = s.split(/[- :]/).map(Number);
+    return stamp(new Date(p[0], p[1] - 1, p[2], p[3] - list.dayStart, p[4])).slice(0, 10);
+  }
+  function thisDay() { return dayOf(stamp(new Date())); }
   function dayName(s) {
     var p = s.split(/[- :]/).map(Number);
     return new Date(p[0], p[1] - 1, p[2]).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
@@ -122,20 +131,20 @@
   // The last day before today: the sheet may know today's scan already
   function earlier(id, today) {
     var a = list.last[id] || "", b = (list.before || {})[id] || "";
-    return a && a.slice(0, 10) < today ? a : b;
+    return a && dayOf(a) < today ? a : b;
   }
   // Undo is for the scan just made on this phone, while that person is on the screen
   function offerUndo(yes) { $("undo").hidden = !(yes && list.undo && latest); }
   // The sheet may not know the undo yet: take today away here
   function forget(who) {
     var a = list.last[who] || "", b = (list.before || {})[who];
-    if (a.slice(0, 10) !== stamp(new Date()).slice(0, 10)) return;
+    if (dayOf(a) !== thisDay()) return;
     if (b) list.last[who] = b; else delete list.last[who];
   }
   $("undo").onclick = function () {
     if (!latest) return;
-    var s = latest, today = s.time.slice(0, 10); latest = null;
-    undos.push({ id: s.id, who: s.who }); store("undos", undos);
+    var s = latest, today = dayOf(s.time); latest = null;
+    undos.push({ id: s.id, who: s.who, time: s.time }); store("undos", undos);
     if (mine[s.who] === s.time) { delete mine[s.who]; store("mine", mine); }
     forget(s.who); store("list", list); delete reads[s.who];
     skip = { who: s.who, at: performance.now() };
@@ -155,22 +164,31 @@
     $("panel").animate([{ filter: "brightness(2)" }, { filter: "brightness(1)" }], 600);
   }
   function state() {
-    var n = queue.length + undos.length + photos.length + backs.length;
+    var n = queue.length + undos.length + photos.length + backs.length + (begin ? 1 : 0);
     $("state").textContent = problem || (listAt ? "Connected" : "Connecting"); $("state").className = "pill" + (problem ? " warn" : "");
     $("ret").hidden = !list.giveBack; $("photo").hidden = !list.photos;
     $("state").hidden = !problem && (!!listAt || !ready); // quiet while all is well
     // What the sheet has counted, and what it does not know yet
-    var today = stamp(new Date()).slice(0, 10), here = queue.filter(function (q) { return q.answer !== "No token" && badgeId(q.code); }).length +
-      photos.filter(function (p) { return !p.auto && !p.instead; }).length - undos.length;
+    var today = thisDay(), here = queue.filter(function (q) { return q.answer !== "No token" && badgeId(q.code) && q.time >= begin; }).length +
+      photos.filter(function (p) { return !p.auto && !p.instead && p.time >= begin; }).length - undos.filter(function (u) { return !u.time || u.time >= begin; }).length;
+    var total = Math.max(0, (given && given[0] === today ? given[1] : 0) + here);
     if (n && !waitSince) setTimeout(state, 4100);
     waitSince = n ? waitSince || Date.now() : 0;
-    $("count").textContent = (given ? "Tokens today: " + Math.max(0, (given[0] === today ? given[1] : 0) + here) + " \u00b7 " : "") +
+    $("count").textContent = (given ? "Tokens: " + total + " \u00b7 " : "") +
       (n ? "Don't close yet: " + n + " to send" : listAt ? "All sent" : "Connecting");
+    $("zero").hidden = !total || !given; $("zero").textContent = "New distribution: count from 0 (now " + total + ")";
     $("count").className = n && Date.now() - waitSince > 4000 ? "warn" : "";
   }
+  // A new distribution on the same day: the count starts again, also in the sheet
+  $("zero").onclick = function () {
+    if (!confirm("Start the count again from 0? This is for all phones. Nothing is deleted.")) return;
+    begin = stamp(new Date()); store("begin", begin); given = [thisDay(), 0]; store("given", given);
+    state(); sync(false);
+  };
   // Two answers at the same time may come in the wrong order: ask once more
   function counted(d, other) {
-    if (d.tokens) { given = d.tokens; store("given", given); }
+    if (begin && d.started === begin) { begin = ""; store("begin", begin); }
+    if (d.tokens && !begin) { given = d.tokens; store("given", given); }
     if (other) recount = true;
   }
   function beep(freq, times) {
@@ -306,7 +324,7 @@
     }
     // The phone knows nearly every last visit; with a time it comes from a scan
     var last = lastFor(id);
-    if (last) { flash(); beep(660); ask(last.slice(0, 10), last.length <= 10); return; }
+    if (last) { flash(); beep(660); ask(dayOf(last), last.length <= 10); return; }
     async function look() {
       ret = "busy"; show("ret", "Return token", name, info, "Looking up the last visit");
       try {
@@ -323,9 +341,9 @@
   }
   // Take one day away on this phone; the sheet follows with sendBacks
   function dropDay(id, day) {
-    if ((mine[id] || "").slice(0, 10) === day) delete mine[id];
-    if ((list.last[id] || "").slice(0, 10) !== day) return;
-    if (day === stamp(new Date()).slice(0, 10)) { forget(id); return; }
+    if (dayOf(mine[id] || "") === day) delete mine[id];
+    if (dayOf(list.last[id] || "") !== day) return;
+    if (day === thisDay()) { forget(id); return; }
     delete list.last[id]; if (list.before) delete list.before[id];
   }
   // In the background, after this phone's own scans have reached the sheet
@@ -345,7 +363,7 @@
         if (backs[0] === b) backs.shift();
         store("backs", backs);
         var last = done ? done.last : now;
-        if (last && !list.last[b.id]) { list.last[b.id] = last; if (list.before && last < stamp(new Date()).slice(0, 10)) list.before[b.id] = last; store("list", list); }
+        if (last && !list.last[b.id]) { list.last[b.id] = last; if (list.before && last < thisDay()) list.before[b.id] = last; store("list", list); }
         if (note) { beep(220, 2); alert(note); }
       }
     } catch (e) { /* tried again every 10 seconds */ }
@@ -368,9 +386,9 @@
     var id = badgeId(code), now = stamp(new Date()), who = id || "code:" + code.slice(0, 200), before = lastFor(who), p = id && byId[id];
     var name = id ? nameOf(code, id) : "Unknown code", card = /^card /.test(id || "");
     var info = p ? [p[3], p[4] && "Room " + p[4]].filter(Boolean).join(" · ") : "";
-    var old = earlier(who, now.slice(0, 10));
+    var old = earlier(who, dayOf(now));
     if (!answer) reads[who] = (reads[who] || 0) + 1;
-    if (before.slice(0, 10) === now.slice(0, 10)) {
+    if (dayOf(before) === dayOf(now)) {
       show("again", "Already scanned today", name, info, (before.length > 10 ? "At " + before.slice(11, 16) : "Marked today") +
         (reads[who] > 1 ? " · badge read " + reads[who] + " times" : "") + (old ? "\n" + when(old) : ""));
       offerUndo(latest && latest.who === who && Date.now() - latest.at < LATE_MS);
@@ -391,7 +409,7 @@
     }
     mine[who] = now; store("mine", mine);
     // A return not sent yet and a new visit the same day cancel each other
-    backs = backs.filter(function (b) { return b.id !== who || b.day !== now.slice(0, 10); }); store("backs", backs);
+    backs = backs.filter(function (b) { return b.id !== who || b.day !== dayOf(now); }); store("backs", backs);
     latest = id ? { id: scan, who: who, time: now, at: Date.now(), name: name, info: info } : null;
     var last = old ? when(old) : "No earlier visit recorded";
     if (p) { show("ok", "Give token" + (why ? " · " + why + ", approved" : ""), name, info, last); beep(880); }
@@ -420,7 +438,7 @@
     try {
       // text/plain: the browser may send it without asking the server first
       var r = await fetch(API, { method: "POST", signal: abort.signal, headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify({ key: key, scans: batch, undo: undo, list: !!wantList }) });
+        body: JSON.stringify({ key: key, scans: batch, undo: undo, list: !!wantList, start: begin }) });
       var d = await r.json();
       if (!d.ok) throw new Error(d.error === "wrong code" ? "Wrong access code" : "Sheet problem");
       var saved = {}; d.saved.forEach(function (i) { saved[i] = true; });
@@ -454,7 +472,7 @@
     clearTimeout(timer); sending = false; state();
     if (again) sync(false); else sendBacks();
   }
-  setInterval(function () { state(); sendPhotos(); sendBacks(); var stale = Date.now() - listAt > REFRESH_MS; if (queue.length || undos.length || stale || recount) { if (!sending) recount = false; sync(stale); } }, 10000);
+  setInterval(function () { state(); sendPhotos(); sendBacks(); var stale = Date.now() - listAt > REFRESH_MS; if (queue.length || undos.length || stale || recount || begin) { if (!sending) recount = false; sync(stale); } }, 10000);
   addEventListener("online", function () { sendPhotos(); sync(true); });
 
   ZXingWASM.prepareZXingModule({
