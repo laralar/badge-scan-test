@@ -20,7 +20,7 @@
   #frame { position: absolute; top: 50%; left: 50%; width: min(62vw, 36vh); aspect-ratio: 1;
     transform: translate(-50%, -50%); border: 3px solid rgba(255,255,255,.8); border-radius: 18px }
   #flash { position: absolute; inset: 0; opacity: 0; pointer-events: none }
-  #start { position: absolute; inset: 0; width: 100%; border: 0; background: #111; font-size: 24px; font-weight: 600; padding: 24px }
+  #start { position: absolute; inset: 0; width: 100%; border: 0; background: #111; font-size: 24px; font-weight: 600; padding: 24px; white-space: pre-line }
   #bar { position: absolute; left: 12px; right: 12px; top: calc(12px + env(safe-area-inset-top)); display: flex; flex-wrap: wrap; gap: 8px }
   #bar button { flex: 1; justify-content: center }
   .pill { min-height: 44px; padding: 0 16px; border: 0; border-radius: 22px; background: rgba(0,0,0,.65); display: flex; align-items: center }
@@ -89,9 +89,9 @@
   var title = (link.get("n") || "").slice(0, 30);
   if (title) { document.title = title; document.querySelector('meta[name="apple-mobile-web-app-title"]').content = title; }
   var API = "https://script.google.com/macros/s/" + dep + "/exec";
-  var SIZE = 640, GONE_MS = 600, AGAIN_MS = 1500, LATE_MS = 60000, REFRESH_MS = 180000;
+  var SIZE = 640, GONE_MS = 600, AGAIN_MS = 1500, LATE_MS = 60000, REFRESH_MS = 180000, IDLE_MS = 120000;
   var video = $("v"), canvas = document.createElement("canvas"), ctx = canvas.getContext("2d", { willReadFrequently: true });
-  var stream, track, audio, session = 0, light = false, current = null, lastSeen = 0;
+  var stream, track, audio, session = 0, light = false, current = null, lastSeen = 0, active = 0, awake = null;
 
   // Each link keeps its own memory, so scans for one sheet never reach another
   var MEM = "scan." + dep.slice(-16) + ".";
@@ -413,6 +413,7 @@
 
   async function loop(mySession) {
     while (mySession === session) {
+      if (performance.now() - active > IDLE_MS) { standby(); return; }
       if (video.readyState >= 2 && video.videoWidth && $("find").hidden) {
         var side = Math.min(video.videoWidth, video.videoHeight) * 0.8;
         canvas.width = canvas.height = SIZE;
@@ -426,14 +427,23 @@
             skip.at = now; current = hit.text; skip.since = skip.since || now;
             if (!skip.told && now - skip.since > 1200) { skip.told = true; $("last").textContent = "To scan this badge again, take it away for 2 seconds."; }
           }
-          if (hit) { lastSeen = now; if (hit.text !== current) { current = hit.text; if (ret) giveBack(hit.text); else record(hit.text); } }
+          if (hit) { lastSeen = now; if (hit.text !== current) { current = hit.text; active = now; if (ret) giveBack(hit.text); else record(hit.text); } }
           else if (current && now - lastSeen > GONE_MS) current = null;
         } catch (e) { stop(); show("bad", "Reader problem", "Tap to start again", String(e && e.message || e)); }
       }
-      await new Promise(function (r) { setTimeout(r, 40); });
+      await new Promise(function (r) { setTimeout(r, performance.now() - active > 20000 ? 200 : 40); }); // slower while nobody comes: less heat
     }
   }
-  function stop() { session++; light = false; if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); $("start").hidden = false; }
+  // Nobody for a while: camera off and the screen may lock, to save the battery
+  function standby() {
+    if (ret) endReturn();
+    current = null; latest = null; stop();
+    $("start").textContent = "Paused to save battery\nTap to scan"; $("find").hidden = true;
+    show("", "", "Paused", "Tap the screen to scan.");
+  }
+  addEventListener("pointerdown", function () { active = performance.now(); });
+  addEventListener("input", function () { active = performance.now(); });
+  function stop() { session++; light = false; if (awake) { awake.release().catch(function () {}); awake = null; } if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); $("start").hidden = false; }
   async function start() {
     if (!navigator.mediaDevices) { show("bad", "", "No camera here", "Open this page in Safari."); return; }
     try {
@@ -442,8 +452,9 @@
       video.srcObject = stream; await video.play();
       track = stream.getVideoTracks()[0];
       $("torch").hidden = !(track.getCapabilities && track.getCapabilities().torch);
-      $("start").hidden = true; loop(++session); sync(true);
-      if (navigator.wakeLock) navigator.wakeLock.request("screen").catch(function () {});
+      if ($("big").textContent === "Paused") show("", "", "Ready", "Hold a badge in the square.");
+      $("start").hidden = true; active = performance.now(); loop(++session); sync(true);
+      if (navigator.wakeLock) navigator.wakeLock.request("screen").then(function (w) { if ($("start").hidden) awake = w; else w.release(); }).catch(function () {});
     } catch (e) {
       show("bad", "", "Camera did not open", e.name === "NotAllowedError" ? "Allow the camera for this page, then tap again." : e.message);
     }
