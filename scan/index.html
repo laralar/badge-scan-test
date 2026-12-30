@@ -42,6 +42,12 @@
   #hits button { width: 100%; text-align: left; padding: 12px 6px; border: 0; border-bottom: 1px solid #333; background: none }
   #hits small { display: block; color: #bbb }
   #thumb { position: absolute; right: 12px; bottom: 12px; height: 180px; max-width: 45%; border: 3px solid #fff; border-radius: 12px; pointer-events: none }
+  #names { position: absolute; inset: 0; background: #111; display: flex; flex-direction: column; z-index: 2 }
+  #zoom { flex: 1; min-height: 0; overflow: hidden; touch-action: none; background: #000 }
+  #zoom img { width: 100%; height: 100%; object-fit: contain; display: block; transform-origin: 0 0; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none }
+  #which { padding: calc(12px + env(safe-area-inset-top)) 18px 12px; font-weight: 600 }
+  #names > div:last-child { display: flex; gap: 12px; padding: 12px 14px calc(14px + env(safe-area-inset-bottom)) }
+  #names button { flex: 1; min-height: 56px; border: 2px solid #fff; border-radius: 12px; background: none; font-weight: 600 } #names #who { flex: 2; background: #fff; color: #111 }
   #enter { position: absolute; inset: 0; background: #111; padding: calc(80px + env(safe-area-inset-top)) 24px 24px; display: flex; flex-direction: column; gap: 14px; z-index: 3 }
   #enter label { font-size: 24px; font-weight: 600 }
   #code { min-height: 56px; padding: 0 14px; border: 1px solid #777; border-radius: 12px; background: #222; font-size: 24px; text-transform: uppercase }
@@ -57,7 +63,7 @@
   <div id="flash"></div>
   <img id="thumb" alt="The picture just taken" hidden>
   <button id="start">Tap to start</button>
-  <div id="first"><button id="cont" hidden></button><button id="zero" hidden></button></div>
+  <div id="first"><button id="toname" hidden></button><button id="cont" hidden></button><button id="zero" hidden></button></div>
   <div id="bar">
     <div id="state" class="pill" role="status">Starting</div>
     <button id="torch" class="pill" hidden>Light</button>
@@ -79,6 +85,11 @@
   <button>Continue</button>
   <div id="askmsg" role="alert"></div>
 </form>
+<div id="names" hidden>
+  <div id="which"></div>
+  <div id="zoom"><img id="large" alt="Photo of the badge" draggable="false"></div>
+  <div><button id="leave">Close</button><button id="skip">Skip</button><button id="who">Name</button></div>
+</div>
 <div id="find" hidden>
   <div><input id="q" type="search" placeholder="Part of the name" autocomplete="off" autocorrect="off"><button id="close" class="pill">Close</button></div>
   <ul id="hits"></ul>
@@ -169,7 +180,7 @@
     $("panel").animate([{ filter: "brightness(2)" }, { filter: "brightness(1)" }], 600);
   }
   function state() {
-    var n = queue.length + undos.length + photos.length + backs.length + (begin ? 1 : 0);
+    var n = queue.length + undos.length + photos.length + backs.length + names.length + (begin ? 1 : 0);
     $("state").textContent = problem || (listAt ? "Connected" : "Connecting"); $("state").className = "pill" + (problem ? " warn" : "");
     $("ret").hidden = !list.giveBack; $("photo").hidden = !list.photos;
     $("state").hidden = !problem && (!!listAt || !ready); // quiet while all is well
@@ -210,6 +221,7 @@
     var which = on && next && Date.now() - load("lastAt", 0) > 2 * 3600000;
     asking = !!which;
     $("start").textContent = which ? "Which distribution?" : (paused ? "Paused to save battery\nTap to scan" : "Tap to start") + (on ? "\nTokens for " + dayName(day) : "");
+    $("toname").hidden = !kept.length || !list.todo; $("toname").textContent = "Photos to name: " + kept.length;
     $("cont").hidden = !which; $("cont").textContent = "Continue " + dayName(day);
     $("zero").hidden = !which && (!given || !(total || next));
     ["photo", "ret", "search"].forEach(function (b) { $(b).disabled = asking; });
@@ -267,10 +279,117 @@
     var src = c.toDataURL("image/jpeg", 0.75);
     photos.push({ id: "p-" + newId(), time: stamp(new Date()), note: note, auto: auto, instead: instead, data: src.split(",")[1] });
     if (!store("photos", photos)) { photos.pop(); store("photos", photos); return false; }
+    // Somebody has to read the name later: a sharp copy stays here until then
+    if (instead) forgetPhoto(instead);
+    if (list.todo && !/^(Badge|Number) /.test(note)) keepPhoto(photos[photos.length - 1]);
     var pic = $("thumb"); pic.src = src; pic.hidden = false; pic.getAnimations().forEach(function (a) { a.cancel(); });
     pic.animate([{ opacity: 1 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }], 3500).onfinish = function () { pic.hidden = true; pic.removeAttribute("src"); };
     return true;
   }
+  // ---- Photos to name. The sheet gets a small picture, the sharp one stays in
+  // the memory of this page until somebody has said whose badge it is.
+  var kept = [], names = load("names", []), sentAt = {}, at = 0, naming = null, sendingName = false, shelf = null;
+  function box(mode, act) { // one step in the browser's own database
+    shelf = shelf || new Promise(function (yes, no) {
+      var r = indexedDB.open(MEM + "photos", 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore("p", { keyPath: "id" }); };
+      r.onsuccess = function () { yes(r.result); }; r.onerror = function () { no(r.error); };
+    });
+    return shelf.then(function (db) {
+      return new Promise(function (yes, no) { var t = db.transaction("p", mode), r = act(t.objectStore("p")); t.oncomplete = function () { yes(r.result); }; t.onerror = t.onabort = function () { no(t.error); }; });
+    });
+  }
+  function keepPhoto(p) {
+    var f = Math.min(1, 1600 / Math.max(video.videoWidth, video.videoHeight)), c = document.createElement("canvas"), one = { id: p.id, time: p.time, note: p.note };
+    c.width = Math.round(video.videoWidth * f); c.height = Math.round(video.videoHeight * f);
+    c.getContext("2d").drawImage(video, 0, 0, c.width, c.height);
+    kept.push(one);
+    // Later: nobody waits for it at the counter
+    setTimeout(function () {
+      var full = { id: one.id, time: one.time, note: one.note, src: c.toDataURL("image/jpeg", 0.85) };
+      if (kept.indexOf(one) >= 0) box("readwrite", function (s) { return s.put(full); }).then(function () { if (kept.indexOf(one) < 0) forgetPhoto(one.id); }, function () { kept = kept.filter(function (k) { return k !== one; }); state(); });
+    }, 300);
+  }
+  function forgetPhoto(id) {
+    kept = kept.filter(function (k) { return k.id !== id; });
+    box("readwrite", function (s) { return s.delete(id); }).catch(function () { /* no memory: nothing kept */ });
+  }
+  // The sheet says which photos still need a name. Not for one sent meanwhile.
+  function settled(since) {
+    if (!list.todo) return;
+    kept.slice().forEach(function (k) {
+      if (list.todo.indexOf(k.id) < 0 && !(sentAt[k.id] > since) && !photos.some(function (p) { return p.id === k.id; })) forgetPhoto(k.id);
+    });
+  }
+  // One finger moves the picture, two make it larger, two quick taps too
+  var view = { x: 0, y: 0, z: 1 }, down = {}, tapAt = 0;
+  function place() {
+    var w = $("zoom").clientWidth, h = $("zoom").clientHeight;
+    view.z = Math.max(1, Math.min(8, view.z));
+    view.x = Math.min(0, Math.max(w - w * view.z, view.x)); view.y = Math.min(0, Math.max(h - h * view.z, view.y));
+    $("large").style.transform = "translate(" + view.x + "px," + view.y + "px) scale(" + view.z + ")";
+  }
+  function zoomAt(x, y, z) { z = Math.max(1, Math.min(8, z)); view.x = x - (x - view.x) * z / view.z; view.y = y - (y - view.y) * z / view.z; view.z = z; place(); }
+  function fingers() { return Object.keys(down).map(function (k) { return down[k]; }); }
+  function spot(e) { var r = $("zoom").getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+  $("zoom").onpointerdown = function (e) {
+    var p = spot(e); down[e.pointerId] = p;
+    try { $("zoom").setPointerCapture(e.pointerId); } catch (err) { /* gone already */ }
+    if (fingers().length > 1) { tapAt = 0; return; }
+    if (e.timeStamp - tapAt < 300) { tapAt = 0; if (view.z > 1) { view = { x: 0, y: 0, z: 1 }; place(); } else zoomAt(p.x, p.y, 3); } else tapAt = e.timeStamp;
+  };
+  $("zoom").onpointermove = function (e) {
+    var old = down[e.pointerId], p = spot(e), f = fingers();
+    if (!old) return;
+    if (f.length === 1) { view.x += p.x - old.x; view.y += p.y - old.y; if (Math.abs(p.x - old.x) + Math.abs(p.y - old.y) > 8) tapAt = 0; place(); }
+    if (f.length === 2) {
+      var o = f[0] === old ? f[1] : f[0], a = Math.hypot(old.x - o.x, old.y - o.y), b = Math.hypot(p.x - o.x, p.y - o.y);
+      view.x += (p.x - old.x) / 2; view.y += (p.y - old.y) / 2;
+      zoomAt((p.x + o.x) / 2, (p.y + o.y) / 2, view.z * b / Math.max(a, 1));
+    }
+    down[e.pointerId] = p;
+  };
+  $("zoom").onpointerup = $("zoom").onpointercancel = function (e) { delete down[e.pointerId]; };
+  async function showPhoto() {
+    if (!kept.length) { naming = null; $("names").hidden = true; state(); return; }
+    at = at % kept.length; naming = kept[at]; down = {}; view = { x: 0, y: 0, z: 1 }; place();
+    var mineNow = naming;
+    $("which").textContent = (at + 1) + " of " + kept.length + " \u00b7 " + dayName(naming.time) + " " + naming.time.slice(11, 16) + (naming.note ? " \u00b7 " + naming.note : "");
+    $("large").removeAttribute("src"); $("names").hidden = false; $("skip").disabled = kept.length < 2;
+    var p = await box("readonly", function (s) { return s.get(mineNow.id); }).catch(function () { return null; });
+    if (naming !== mineNow) return;
+    if (p) $("large").src = p.src; else { forgetPhoto(mineNow.id); showPhoto(); }
+  }
+  $("toname").onclick = function () { at = 0; showPhoto(); };
+  $("skip").onclick = function () { at++; showPhoto(); };
+  $("leave").onclick = function () { naming = null; $("names").hidden = true; $("large").removeAttribute("src"); state(); };
+  $("who").onclick = function () { $("q").value = ""; search(); $("find").hidden = false; $("q").focus(); };
+  function nameIt(p) {
+    if (!confirm("This is " + p[1] + (p[4] ? ", room " + p[4] : "") + "?")) return;
+    var card = /^Card ([a-z0-9]+)/i.exec(naming.note || "");
+    names.push({ photo: naming.id, id: p[0] }); store("names", names);
+    if (card && list.cards) { moveCard(card[1].toLowerCase(), p[0]); store("list", list); }
+    forgetPhoto(naming.id); $("find").hidden = true;
+    showPhoto(); state(); sendNames();
+  }
+  // After the photo itself has reached the sheet
+  async function sendNames() {
+    if (sendingName || !names.length || !key || !ready) return;
+    sendingName = true;
+    try {
+      while (names.length && !photos.some(function (p) { return p.id === names[0].photo; })) {
+        var d = await call({ name: names[0] });
+        if (d.named !== names[0].photo) break;
+        names.shift(); store("names", names); counted(d, sending); state();
+      }
+    } catch (e) { /* tried again every 10 seconds */ }
+    sendingName = false; state();
+  }
+  if (window.indexedDB) box("readonly", function (s) { return s.getAll(); }).then(function (all) {
+    kept = all.map(function (p) { return { id: p.id, time: p.time, note: p.note }; }).sort(function (a, b) { return a.time < b.time ? -1 : 1; }).concat(kept);
+    state();
+  }, function () { /* no memory here */ });
+
   // The white button. o = null: none; { text } = a badge that can't be read;
   // else a photo that goes with a scan (auto) or in place of another (instead)
   function offerPhoto(o) {
@@ -312,10 +431,10 @@
       while (photos.length) {
         var d = await call({ photo: photos[0] });
         if (d.photo !== photos[0].id) break;
-        photos.shift(); store("photos", photos); counted(d, sending); state();
+        sentAt[d.photo] = Date.now(); photos.shift(); store("photos", photos); counted(d, sending); state();
       }
     } catch (e) { /* tried again every 10 seconds */ }
-    sendingPhoto = false; state();
+    sendingPhoto = false; state(); sendNames();
   }
 
   // Return: a token comes back, today or days later. This scan is not a visit.
@@ -465,7 +584,7 @@
   async function sync(wantList) {
     if (!ready || !key || sending) return;
     sending = true;
-    var batch = queue.slice(0, 200), undo = [], abort = new AbortController(), timer = setTimeout(function () { abort.abort(); }, 30000), again = false;
+    var asked = Date.now(), batch = queue.slice(0, 200), undo = [], abort = new AbortController(), timer = setTimeout(function () { abort.abort(); }, 30000), again = false;
     // An undo goes together with its scan or after it, never before
     undos.forEach(function (u) { if (queue.slice(200).every(function (q) { return q.id !== u.id; })) undo.push(u.id); });
     try {
@@ -480,7 +599,7 @@
       undos = undos.filter(function (u) { return undone.indexOf(u.id) < 0; }); store("undos", undos);
       counted(d, sendingPhoto);
       if (d.list) {
-        list = d.list;
+        list = d.list; settled(asked);
         if (list.cards) {
           Object.keys(list.cards).forEach(function (no) { if (list.cards[no]) moveCard(no, list.cards[no]); });
           store("backs", backs); store("undos", undos);
@@ -499,13 +618,14 @@
       // Code refused or changed: no names stay here. Unsent scans wait for the new code.
       if (e.message === "Wrong access code") {
         key = ""; store("key", ""); list = { people: [], last: {} }; store("list", list); index();
+        naming = null; $("names").hidden = true; kept.slice().forEach(function (k) { forgetPhoto(k.id); });
         stop(); ask("That code is not right. Please type it again.");
       }
     }
     clearTimeout(timer); sending = false; state();
     if (again) sync(false); else sendBacks();
   }
-  setInterval(function () { state(); sendPhotos(); sendBacks(); var stale = Date.now() - listAt > REFRESH_MS; if (queue.length || undos.length || stale || recount || begin) { if (!sending) recount = false; sync(stale); } }, 10000);
+  setInterval(function () { state(); sendPhotos(); sendBacks(); sendNames(); var stale = Date.now() - listAt > REFRESH_MS; if (queue.length || undos.length || stale || recount || begin) { if (!sending) recount = false; sync(stale); } }, 10000);
   addEventListener("online", function () { sendPhotos(); sync(true); });
 
   ZXingWASM.prepareZXingModule({
@@ -589,7 +709,7 @@
   }
   $("torch").onclick = function () { light = !light; track.applyConstraints({ advanced: [{ torch: light }] }).catch(function () { $("torch").hidden = true; }); };
   // iOS stops the camera when the phone locks or the app changes
-  document.addEventListener("visibilitychange", function () { if (document.hidden) stop(); });
+  document.addEventListener("visibilitychange", function () { if (document.hidden) { stop(); state(); } });
 
   function plain(s) { return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
   function search() {
@@ -601,6 +721,7 @@
       b.textContent = p[1] + (p[2] ? " (" + p[2] + ")" : ""); s.textContent = [p[3], p[4]].filter(Boolean).join(" · ");
       b.appendChild(s); li.appendChild(b); ul.appendChild(li);
       b.onclick = function () {
+        if (naming) { nameIt(p); return; }
         if (ret) { $("find").hidden = true; giveBack(btoa(p[0] + "|0|" + Date.now())); return; }
         if (!confirm("Mark " + p[1] + " as here today?")) return;
         $("find").hidden = true; record(btoa(p[0] + "|0|" + Date.now())); // same form as a badge; 0 = found by name
