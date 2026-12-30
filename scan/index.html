@@ -200,9 +200,9 @@
     begin = { at: stamp(new Date()), auto: auto }; store("begin", begin);
     given = [thisDay(), 0]; store("given", given);
   }
-  // The first token starts it by itself when none is going on
+  // The first token of the day starts it by itself when none is going on
   function token() {
-    if (list.starts && !startAt(stamp(new Date()))) newStart(true);
+    if (list.starts && !startAt(stamp(new Date())) && !(given && given[0] === thisDay() && given[1])) newStart(true);
     store("lastAt", Date.now());
   }
   $("zero").onclick = function () {
