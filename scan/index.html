@@ -43,7 +43,7 @@
   #enter label { font-size: 24px; font-weight: 600 }
   #code { min-height: 56px; padding: 0 14px; border: 1px solid #777; border-radius: 12px; background: #222; font-size: 24px; text-transform: uppercase }
   #enter button { min-height: 56px; border: 0; border-radius: 12px; background: #0b6b35; font-weight: 600 }
-  #shot { width: 100%; background: #fff; color: #1c4f9c } #yes { flex: 1 } #choice #yes { background: #fff; color: #5b2a86 }
+  #shot { width: 100%; background: #fff; color: #1c4f9c } #yes { flex: 1 } #choice #yes { background: #fff; color: #5b2a86 } #panel.bad #choice #yes { color: #8c1d1d } #choice button { flex: 1 }
   [hidden] { display: none !important }
 </style>
 </head>
@@ -64,7 +64,7 @@
 </div>
 <div id="panel" aria-live="assertive">
   <div id="verdict"></div><div id="big">Ready</div><div id="info">Hold a badge in the square.</div><div id="last"></div>
-  <button id="shot" hidden>Take photo of the name</button>
+  <button id="shot" hidden>Can't read it? Photo of the front</button>
   <button id="undo" hidden>Undo</button>
   <div id="choice" hidden><button id="yes">Yes, remove</button><button id="no">Cancel</button></div>
 </div>
@@ -99,7 +99,7 @@
   function load(name, fallback) { name = MEM + name; try { return JSON.parse(localStorage.getItem(name)) || fallback; } catch (e) { return fallback; } }
   function store(name, value) { name = MEM + name; try { localStorage.setItem(name, JSON.stringify(value)); return true; } catch (e) { return false; } }
   var queue = load("queue", []), list = load("list", { people: [], last: {} }), mine = load("mine", {}), undos = load("undos", []), photos = load("photos", []), backs = load("backs", []), sendingBack = false, sendingPhoto = false, waitSince = 0;
-  var latest = null, wanted = "", skip = null, ret = "", retDone = null, retTurn = 0, retWho = "", reads = {}, byId = {}, listAt = 0, sending = false, problem = "";
+  var latest = null, skip = null, busy = 0, hinted = false, ret = "", retDone = null, retNo = null, retTurn = 0, retWho = "", reads = {}, byId = {}, listAt = 0, sending = false, problem = "";
   key = link.get("k") || load("key", ""); // test page only: the code may be in the link
   function index() { byId = {}; list.people.forEach(function (p) { byId[p[0]] = p; }); }
   index();
@@ -142,7 +142,7 @@
     flash(); beep(330); state(); sync(false);
   };
   function show(cls, verdict, big, info, last) {
-    offerUndo(false); $("choice").hidden = true; $("shot").hidden = true; wanted = "";
+    offerUndo(false); $("choice").hidden = true; $("shot").hidden = true;
     $("panel").className = cls; $("verdict").textContent = verdict; $("big").textContent = big;
     $("info").textContent = info || ""; $("last").textContent = last || "";
   }
@@ -211,20 +211,12 @@
     pic.animate([{ opacity: 1 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }], 3500).onfinish = function () { pic.hidden = true; pic.removeAttribute("src"); };
     return true;
   }
-  // A badge has its number on the back and the name on the front: that needs a tap
-  function wantPhoto(id) {
-    if (!list.photos) return;
-    wanted = "Number " + id + ", not on the list"; $("shot").hidden = false;
-    $("info").textContent = "Turn the badge over to the name.";
-  }
   $("shot").onclick = function () { $("photo").click(); };
   $("photo").onclick = function () {
     if (ret) return;
     if (!video.videoWidth || !$("start").hidden) { show("bad", "", "Camera is not on", "Tap to start first."); return; }
-    var w = wanted, name = $("big").textContent, s = latest;
-    if (!takePhoto(w, !!w)) { show("bad", "", "Photo not saved", "This phone has no room for more photos. Wait until it is connected again."); beep(220); return; }
-    if (w) { show("new", "Photo saved", name, "The scan and the photo are saved."); offerUndo(s); }
-    else { latest = null; show("new", "", "Photo saved", "For later, in the Photos tab. It does not count as a visit."); }
+    if (!takePhoto("")) { show("bad", "", "Photo not saved", "This phone has no room for more photos. Wait until it is connected again."); beep(220); return; }
+    latest = null; hinted = true; show("new", "", "Photo saved", "The visit is entered by hand later.");
     flash(); beep(660);
     state(); sendPhotos(); sendBacks();
   };
@@ -257,7 +249,10 @@
     // The badge may still be in view: that is not a new visit
     if (who) skip = { who: who, at: performance.now() };
   }
-  function question(yes, action) { $("yes").textContent = yes; $("choice").hidden = false; ret = "ask"; retDone = action; }
+  function question(yes, action, no, other) {
+    $("yes").textContent = yes; $("no").textContent = no || "Cancel"; $("choice").hidden = false;
+    ret = "ask"; retDone = action; retNo = other || null;
+  }
   async function giveBack(code) {
     var id = badgeId(code), p = id && byId[id], turn = ++retTurn;
     if (!id) { show("bad", "Not one of our badges", "Scan another badge", "Or use the Name button."); flash(); beep(220); return; }
@@ -321,30 +316,44 @@
     } catch (e) { /* tried again every 10 seconds */ }
     sendingBack = false; state();
   }
-  $("yes").onclick = function () { var f = retDone; retDone = null; if (f) f(); };
-  function cancel() { endReturn(retWho || (current && badgeId(current))); show("", "", "Ready", "Hold a badge in the square."); }
+  $("yes").onclick = function () { var f = retDone; retDone = retNo = null; if (f) f(); };
+  function cancel() {
+    if (retNo) { var f = retNo; retDone = retNo = null; f(); return; }
+    endReturn(retWho || (current && badgeId(current))); show("", "", "Ready", "Hold a badge in the square."); }
   $("no").onclick = cancel;
   $("ret").onclick = function () {
+    if (retNo) return; // answer the question first
     if (ret) { cancel(); return; }
     ret = "scan"; current = null; skip = null; $("ret").textContent = "Cancel";
     show("ret", "Return token", "Scan the badge", "Of the person who gives the token back. It does not count as a visit.");
   };
 
-  function record(code) {
+  // answer: "" = just scanned, else what was tapped for somebody who needs approval
+  function record(code, answer) {
     var id = badgeId(code), now = stamp(new Date()), who = id || "code:" + code.slice(0, 200), before = lastFor(who), p = id && byId[id];
     var name = id ? nameOf(code, id) : "Unknown code", card = /^card /.test(id || "");
     var info = p ? [p[3], p[4] && "Room " + p[4]].filter(Boolean).join(" · ") : "";
     var old = earlier(who, now.slice(0, 10));
-    reads[who] = (reads[who] || 0) + 1;
+    if (!answer) reads[who] = (reads[who] || 0) + 1;
     if (before.slice(0, 10) === now.slice(0, 10)) {
       show("again", "Already scanned today", name, info, (before.length > 10 ? "At " + before.slice(11, 16) : "Marked today") +
         (reads[who] > 1 ? " · badge read " + reads[who] + " times" : "") + (old ? "\n" + when(old) : ""));
-      offerUndo(latest && latest.who === who && Date.now() - latest.at < LATE_MS); if (id && !p && !card) wantPhoto(id);
+      offerUndo(latest && latest.who === who && Date.now() - latest.at < LATE_MS);
       flash(); beep(440, 2); return;
     }
+    var why = p && p[5];
+    if (why && !answer) {
+      latest = null; show("bad", why + ": ask for approval", name, info, old ? when(old) : "No earlier visit recorded");
+      var then = function (what) { return function () { ret = ""; skip = { who: who, at: performance.now() }; record(code, what); }; };
+      question("Approved", then("Approved"), "No token", then("No token"));
+      flash(); beep(220, 2); return;
+    }
     var scan = "s-" + newId();
-    queue.push({ id: scan, code: code, time: now });
+    queue.push({ id: scan, code: code, time: now, answer: answer });
     if (!store("queue", queue)) problem = "Phone storage is full";
+    if (answer === "No token") {
+      latest = null; show("", "No token", name, info, why + ". Not approved."); flash(); beep(330); state(); sync(false); return;
+    }
     mine[who] = now; store("mine", mine);
     // A return not sent yet and a new visit the same day cancel each other
     backs = backs.filter(function (b) { return b.id !== who || b.day !== now.slice(0, 10); }); store("backs", backs);
@@ -356,9 +365,9 @@
       var c = cardOf(code);
       pic = takePhoto("Card " + c.no + ", " + c.name + ". Type the International ID in the Cards tab", true) ? " Photo taken." : "";
     }
-    if (p) { show("ok", "Give token", name, info, last); beep(880); }
+    if (p) { show("ok", "Give token" + (why ? " · " + why + ", approved" : ""), name, info, last); beep(880); }
     else if (card) { show("new", (before ? "Card not linked yet. Saved." : "New card. Saved.") + pic, name, "", last); beep(660); }
-    else if (id) { show("new", "Not on the list. Saved.", name, info, last); wantPhoto(id); beep(660); }
+    else if (id) { show("new", "Not on the list yet. Saved.", name, "The name follows with the next list.", last); beep(660); }
     else { show("bad", "Not one of our badges. Saved.", name, "Use the Name button to find the person."); beep(220); }
     offerUndo(id); flash(); state(); sync(false); sendPhotos();
   }
@@ -411,6 +420,23 @@
   ZXingWASM.prepareZXingModule({
     overrides: { locateFile: function (p, prefix) { return p.endsWith(".wasm") ? "../zxing_reader.wasm" : prefix + p; } }, fireImmediately: true });
 
+  // Something with print on it is in the square: many sharp steps from dark to light
+  function printed(d) {
+    var n = 0, steps = 0;
+    for (var y = 40; y < SIZE; y += 16) for (var x = 0; x + 6 < SIZE; x += 6, n++) {
+      var i = (y * SIZE + x) * 4 + 1;
+      if (Math.abs(d[i] - d[i + 24]) > 45) steps++;
+    }
+    return steps / n > 0.06;
+  }
+  // A worn or folded badge: after 3 seconds without a result offer a photo
+  function hint(seen, now) {
+    if (!seen) { busy = 0; hinted = false; return; }
+    busy = busy || now;
+    if (hinted || now - busy < 3000 || ret || !list.photos) return;
+    hinted = true; $("shot").hidden = false;
+  }
+
   async function loop(mySession) {
     while (mySession === session) {
       if (performance.now() - active > IDLE_MS) { standby(); return; }
@@ -419,9 +445,10 @@
         canvas.width = canvas.height = SIZE;
         ctx.drawImage(video, (video.videoWidth - side) / 2, (video.videoHeight - side) / 2, side, side, 0, 0, SIZE, SIZE);
         try {
-          var r = await ZXingWASM.readBarcodes(ctx.getImageData(0, 0, SIZE, SIZE), { formats: ["QRCode"], maxNumberOfSymbols: 1, tryHarder: true });
+          var image = ctx.getImageData(0, 0, SIZE, SIZE), seen = printed(image.data), r = await ZXingWASM.readBarcodes(image, { formats: ["QRCode"], maxNumberOfSymbols: 1, tryHarder: true });
           var hit = r.find(function (x) { return x.isValid && x.text; }), now = performance.now();
           // A badge still in view after an undo is not a new scan
+          hint(seen && !hit, now);
           if (ret && ret !== "scan") hit = null;
           if (hit && skip && now - skip.at < AGAIN_MS && badgeId(hit.text) === skip.who) {
             skip.at = now; current = hit.text; skip.since = skip.since || now;
@@ -436,6 +463,7 @@
   }
   // Nobody for a while: camera off and the screen may lock, to save the battery
   function standby() {
+    if (retNo) cancel(); // nobody answered: no token
     if (ret) endReturn();
     current = null; latest = null; stop();
     $("start").textContent = "Paused to save battery\nTap to scan"; $("find").hidden = true;
