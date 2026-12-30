@@ -21,7 +21,8 @@
     transform: translate(-50%, -50%); border: 3px solid rgba(255,255,255,.8); border-radius: 18px }
   #flash { position: absolute; inset: 0; opacity: 0; pointer-events: none }
   #start { position: absolute; inset: 0; width: 100%; border: 0; background: #111; font-size: 24px; font-weight: 600; padding: 24px; white-space: pre-line }
-  #zero { position: absolute; left: 24px; right: 24px; bottom: 24px; min-height: 52px; border: 2px solid #fff; border-radius: 12px; background: #111; font-weight: 600 } #start[hidden] + #zero { display: none }
+  #first { position: absolute; left: 24px; right: 24px; bottom: 24px; display: flex; flex-direction: column; gap: 12px } #start[hidden] + #first { display: none }
+  #first button { min-height: 52px; border: 2px solid #fff; border-radius: 12px; background: #111; font-weight: 600 }
   #bar { position: absolute; left: 12px; right: 12px; top: calc(12px + env(safe-area-inset-top)); display: flex; flex-wrap: wrap; gap: 8px }
   #bar button { flex: 1; justify-content: center }
   .pill { min-height: 44px; padding: 0 16px; border: 0; border-radius: 22px; background: rgba(0,0,0,.65); display: flex; align-items: center }
@@ -56,7 +57,7 @@
   <div id="flash"></div>
   <img id="thumb" alt="The picture just taken" hidden>
   <button id="start">Tap to start</button>
-  <button id="zero" hidden>Start again from 0</button>
+  <div id="first"><button id="cont" hidden></button><button id="zero" hidden></button></div>
   <div id="bar">
     <div id="state" class="pill" role="status">Starting</div>
     <button id="torch" class="pill" hidden>Light</button>
@@ -65,7 +66,7 @@
     <button id="search" class="pill">Name</button>
   </div>
 </div>
-<div id="count" role="status">Connecting</div>
+<div id="count" role="status">Loading the names</div>
 <div id="panel" aria-live="assertive">
   <div id="verdict"></div><div id="big">Ready</div><div id="info">Hold a badge in the square.</div><div id="last"></div>
   <button id="shot" hidden>Can't read it? Photo of the front</button>
@@ -103,7 +104,7 @@
   function load(name, fallback) { name = MEM + name; try { return JSON.parse(localStorage.getItem(name)) || fallback; } catch (e) { return fallback; } }
   function store(name, value) { name = MEM + name; try { localStorage.setItem(name, JSON.stringify(value)); return true; } catch (e) { return false; } }
   var queue = load("queue", []), list = load("list", { people: [], last: {} }), mine = load("mine", {}), undos = load("undos", []), photos = load("photos", []), backs = load("backs", []), sendingBack = false, sendingPhoto = false, waitSince = 0;
-  var latest = null, skip = null, busy = 0, hinted = false, about = null, given = load("given", null), begin = load("begin", ""), recount = false, ret = "", retDone = null, retNo = null, retTurn = 0, retWho = "", reads = {}, byId = {}, listAt = 0, sending = false, problem = "";
+  var latest = null, skip = null, busy = 0, hinted = false, about = null, given = load("given", null), begin = load("begin", null) || null, asking = false, paused = false, recount = false, ret = "", retDone = null, retNo = null, retTurn = 0, retWho = "", reads = {}, byId = {}, listAt = 0, sending = false, problem = "";
   key = link.get("k") || load("key", ""); // test page only: the code may be in the link
   function index() { byId = {}; list.people.forEach(function (p) { byId[p[0]] = p; }); }
   index();
@@ -111,11 +112,15 @@
   function two(n) { return (n < 10 ? "0" : "") + n; }
   function stamp(d) { return d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()) + " " + two(d.getHours()) + ":" + two(d.getMinutes()) + ":" + two(d.getSeconds()); }
   function lastFor(id) { var a = list.last[id] || "", b = mine[id] || "", x = dayOf(a), y = dayOf(b); return x > y || (x === y && a > b) ? a : b; }
-  // The night belongs to the day before, until the hour the sheet says
+  function utc(s) { var p = s.split(/[- :]/).map(Number); return Date.UTC(p[0], p[1] - 1, p[2], p[3] || 0, p[4] || 0, p[5] || 0); }
+  // The distribution going on at that time: when it was started, or ""
+  function startAt(s) {
+    return (list.starts || []).concat(begin ? begin.at : []).sort().filter(function (x) { return x <= s && utc(s) - utc(x) < 20 * 3600000; }).pop() || "";
+  }
+  // Its tokens count for the day it was started, also after midnight
   function dayOf(s) {
-    if (s.length < 11 || !list.dayStart) return s.slice(0, 10);
-    var p = s.split(/[- :]/).map(Number);
-    return stamp(new Date(p[0], p[1] - 1, p[2], p[3] - list.dayStart, p[4])).slice(0, 10);
+    if (s.length < 11) return s;
+    return (startAt(s) || new Date(utc(s) - (list.dayStart || 0) * 3600000).toISOString()).slice(0, 10);
   }
   function thisDay() { return dayOf(stamp(new Date())); }
   function dayName(s) {
@@ -123,8 +128,8 @@
     return new Date(p[0], p[1] - 1, p[2]).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
   }
   function when(s) {
-    var p = s.split(/[- :]/).map(Number), t = new Date(), d = new Date(p[0], p[1] - 1, p[2]);
-    var n = Math.round((new Date(t.getFullYear(), t.getMonth(), t.getDate()) - d) / 86400000);
+    s = dayOf(s);
+    var n = Math.round((utc(thisDay()) - utc(s)) / 86400000);
     return "Last visit: " + dayName(s) +
       "\n" + n + (n === 1 ? " day" : " days") + " since last visit";
   }
@@ -169,28 +174,51 @@
     $("ret").hidden = !list.giveBack; $("photo").hidden = !list.photos;
     $("state").hidden = !problem && (!!listAt || !ready); // quiet while all is well
     // What the sheet has counted, and what it does not know yet
-    var today = thisDay(), here = queue.filter(function (q) { return q.answer !== "No token" && badgeId(q.code) && q.time >= begin; }).length +
-      photos.filter(function (p) { return !p.auto && !p.instead && p.time >= begin; }).length - undos.filter(function (u) { return !u.time || u.time >= begin; }).length;
+    var today = thisDay(), from = begin ? begin.at : "", here = queue.filter(function (q) { return q.answer !== "No token" && badgeId(q.code) && q.time >= from; }).length +
+      photos.filter(function (p) { return !p.auto && !p.instead && p.time >= from; }).length - undos.filter(function (u) { return !u.time || u.time >= from; }).length;
     var total = Math.max(0, (given && given[0] === today ? given[1] : 0) + here);
     if (n && !waitSince) setTimeout(state, 4100);
     waitSince = n ? waitSince || Date.now() : 0;
     $("count").textContent = (given ? "Tokens: " + total + " \u00b7 " : "") +
-      (n ? "Don't close yet: " + n + " to send" : listAt ? "All sent" : "Connecting");
-    $("zero").hidden = !total || !given; $("zero").textContent = "New distribution: count from 0 (now " + total + ")";
+      (n ? "Don't close yet: " + n + " to send" : listAt ? "All sent" : (list.people || []).length ? "Updating the names, you can scan" : "Loading the names, please wait");
+    if (ready && !$("start").hidden) firstScreen(total);
     $("count").className = n && Date.now() - waitSince > 4000 ? "warn" : "";
   }
-  // A new distribution on the same day: the count starts again, also in the sheet
+  // A new distribution: the count starts again, also in the sheet
+  function newStart(auto) {
+    begin = { at: stamp(new Date()), auto: auto }; store("begin", begin);
+    given = [thisDay(), 0]; store("given", given);
+  }
+  // The first token starts it by itself when none is going on
+  function token() {
+    if (list.starts && !startAt(stamp(new Date()))) newStart(true);
+    store("lastAt", Date.now());
+  }
   $("zero").onclick = function () {
     // A number to type: a tap by mistake, or in the pocket, must not do it
-    var no = String(10 + Math.floor(Math.random() * 90)), typed = prompt("Start the count again from 0, on all phones? Nothing is deleted.\n\nTo confirm, type " + no);
+    var no = String(10 + Math.floor(Math.random() * 90)), typed = prompt("Start a new distribution for " + dayName(stamp(new Date())) + ", counting from 0, on all phones? Nothing is deleted.\n\nTo confirm, type " + no);
     if (typed === null) return;
-    if (typed.trim() !== no) { alert("That was not " + no + ". The count stays as it is."); return; }
-    begin = stamp(new Date()); store("begin", begin); given = [thisDay(), 0]; store("given", given);
+    if (typed.trim() !== no) { alert("That was not " + no + ". Nothing has changed."); return; }
+    newStart(false);
     state(); sync(false);
   };
+  $("cont").onclick = function () { store("lastAt", Date.now()); start(); };
+  // The first screen: which day the tokens are for. After midnight and two hours
+  // without a token nobody can know, except the person with the phone.
+  function firstScreen(total) {
+    var now = stamp(new Date()), on = list.starts && startAt(now), day = dayOf(now), next = day !== now.slice(0, 10);
+    var which = on && next && Date.now() - load("lastAt", 0) > 2 * 3600000;
+    asking = !!which;
+    $("start").textContent = which ? "Which distribution?" : (paused ? "Paused to save battery\nTap to scan" : "Tap to start") + (on ? "\nTokens for " + dayName(day) : "");
+    $("cont").hidden = !which; $("cont").textContent = "Continue " + dayName(day);
+    $("zero").hidden = !which && (!given || !(total || next));
+    ["photo", "ret", "search"].forEach(function (b) { $(b).disabled = asking; });
+    $("zero").textContent = next ? "New distribution: " + dayName(now) : "New distribution: count from 0 (now " + total + ")";
+  }
   // Two answers at the same time may come in the wrong order: ask once more
   function counted(d, other) {
-    if (begin && d.started === begin) { begin = ""; store("begin", begin); }
+    if (begin && d.started === begin.at) { begin = null; store("begin", begin); }
+    if (d.starts) { list.starts = d.starts; store("list", list); }
     if (d.tokens && !begin) { given = d.tokens; store("given", given); }
     if (other) recount = true;
   }
@@ -270,6 +298,7 @@
     if (ret) return;
     if (about && about.must) { $("shot").click(); return; }
     if (!video.videoWidth || !$("start").hidden) { show("bad", "", "Camera is not on", "Tap to start first."); return; }
+    token();
     if (!takePhoto("")) { show("bad", "", "Photo not saved", "This phone has no room for more photos. Wait until it is connected again."); beep(220); return; }
     latest = null; hinted = true; show("new", "", "Photo saved", "The visit is entered by hand later.");
     offerAgain("", undefined);
@@ -386,6 +415,7 @@
 
   // answer: "" = just scanned, else what was tapped for somebody who needs approval
   function record(code, answer) {
+    if (badgeId(code) && answer !== "No token") token();
     var id = badgeId(code), now = stamp(new Date()), who = id || "code:" + code.slice(0, 200), before = lastFor(who), p = id && byId[id];
     var name = id ? nameOf(code, id) : "Unknown code", card = /^card /.test(id || "");
     var info = p ? [p[3], p[4] && "Room " + p[4]].filter(Boolean).join(" · ") : "";
@@ -441,7 +471,7 @@
     try {
       // text/plain: the browser may send it without asking the server first
       var r = await fetch(API, { method: "POST", signal: abort.signal, headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify({ key: key, scans: batch, undo: undo, list: !!wantList, start: begin }) });
+        body: JSON.stringify({ key: key, scans: batch, undo: undo, list: !!wantList, start: begin ? begin.at : "", auto: !!(begin && begin.auto) }) });
       var d = await r.json();
       if (!d.ok) throw new Error(d.error === "wrong code" ? "Wrong access code" : "Sheet problem");
       var saved = {}; d.saved.forEach(function (i) { saved[i] = true; });
@@ -535,13 +565,14 @@
     if (retNo) cancel(); // nobody answered: no token
     if (ret) endReturn();
     current = null; latest = null; stop();
-    $("start").textContent = "Paused to save battery\nTap to scan"; $("find").hidden = true;
+    paused = true; state(); $("find").hidden = true;
     show("", "", "Paused", "Tap the screen to scan.");
   }
   addEventListener("pointerdown", function () { active = performance.now(); });
   addEventListener("input", function () { active = performance.now(); });
   function stop() { session++; light = false; if (awake) { awake.release().catch(function () {}); awake = null; } if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); $("start").hidden = false; }
   async function start() {
+    state(); if (asking) return; // one of the two buttons first
     if (!navigator.mediaDevices) { show("bad", "", "No camera here", "Open this page in Safari."); return; }
     try {
       audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume();
@@ -550,7 +581,7 @@
       track = stream.getVideoTracks()[0];
       $("torch").hidden = !(track.getCapabilities && track.getCapabilities().torch);
       if ($("big").textContent === "Paused") show("", "", "Ready", "Hold a badge in the square.");
-      $("start").hidden = true; active = performance.now(); loop(++session); sync(true);
+      $("start").hidden = true; paused = false; active = performance.now(); loop(++session); sync(true);
       if (navigator.wakeLock) navigator.wakeLock.request("screen").then(function (w) { if ($("start").hidden) awake = w; else w.release(); }).catch(function () {});
     } catch (e) {
       show("bad", "", "Camera did not open", e.name === "NotAllowedError" ? "Allow the camera for this page, then tap again." : e.message);
