@@ -100,7 +100,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   // Shown on the first screen. Change it with every publication.
-  var PAGE = "2026-12-31 02:16", script = "";
+  var PAGE = "2026-12-31 04:11", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   var ready = /^[\w-]{20,}$/.test(dep);
@@ -118,7 +118,7 @@
   function load(name, fallback) { name = MEM + name; try { return JSON.parse(localStorage.getItem(name)) || fallback; } catch (e) { return fallback; } }
   function store(name, value) { name = MEM + name; try { localStorage.setItem(name, JSON.stringify(value)); return true; } catch (e) { return false; } }
   var queue = load("queue", []), list = load("list", { people: [], last: {} }), mine = load("mine", {}), undos = load("undos", []), photos = load("photos", []), backs = load("backs", []), sendingBack = false, sendingPhoto = false, waitSince = 0;
-  var latest = null, skip = null, busy = 0, hinted = false, about = null, given = load("given", null), begin = load("begin", null) || null, asking = false, paused = false, recount = false, ret = "", retDone = null, retNo = null, retTurn = 0, retWho = "", reads = {}, byId = {}, listAt = 0, sending = false, problem = "";
+  var latest = null, skip = null, busy = 0, hinted = false, about = null, given = load("given", null), begin = load("begin", null) || null, asking = false, paused = false, recount = false, ret = "", retDone = null, retNo = null, retTurn = 0, retWho = "", reads = {}, byId = {}, listAt = 0, sending = false, problem = "", blind = "";
   key = link.get("k") || load("key", ""); // test page only: the code may be in the link
   function index() { byId = {}; list.people.forEach(function (p) { byId[p[0]] = p; }); }
   script = String(load("script", "")); versions();
@@ -190,9 +190,9 @@
   }
   function state() {
     var n = queue.length + undos.length + photos.length + backs.length + names.length + (begin ? 1 : 0);
-    $("state").textContent = problem || (listAt ? "Connected" : "Connecting"); $("state").className = "pill" + (problem ? " warn" : "");
+    $("state").textContent = blind || problem || (listAt ? "Connected" : "Connecting"); $("state").className = "pill" + (blind || problem ? " warn" : "");
     $("ret").hidden = !list.giveBack; $("photo").hidden = !list.photos;
-    $("state").hidden = !problem && (!!listAt || !ready); // quiet while all is well
+    $("state").hidden = !blind && !problem && (!!listAt || !ready); // quiet while all is well
     // What the sheet has counted, and what it does not know yet
     var today = thisDay(), from = begin ? begin.at : "", here = queue.filter(function (q) { return q.answer !== "No token" && badgeId(q.code) && q.time >= from; }).length +
       photos.filter(function (p) { return !p.auto && !p.instead && p.time >= from; }).length - undos.filter(function (u) { return !u.time || u.time >= from; }).length;
@@ -732,15 +732,44 @@
   addEventListener("pointerdown", function () { active = performance.now(); });
   addEventListener("input", function () { active = performance.now(); });
   function stop() { if (checking) checked(!checking.unseen); session++; light = false; if (awake) { awake.release().catch(function () {}); awake = null; } if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); $("start").hidden = false; }
+  async function openCamera() {
+    var s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+    if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+    stream = s; video.srcObject = s; await video.play();
+    track = s.getVideoTracks()[0]; light = false;
+    $("torch").hidden = !(track.getCapabilities && track.getCapabilities().torch);
+  }
+  // Control Center, a call or Siri can stop the camera while the page stays open:
+  // the last picture stands still and nothing is read. Every second: has a new
+  // picture come? If not, open the camera again; what is on the screen stays.
+  var pictures = 0, counts = 0, stillFor = 0, opening = false;
+  if (video.requestVideoFrameCallback) (function next() { video.requestVideoFrameCallback(function () { pictures++; next(); }); })();
+  setInterval(function () {
+    if (!video.requestVideoFrameCallback) return;
+    var moved = pictures !== counts; counts = pictures;
+    if (moved || !$("start").hidden || document.hidden || !$("names").hidden || !$("find").hidden) { stillFor = 0; if (blind) { blind = ""; state(); } return; }
+    stillFor++;
+    if (stillFor === 2) video.play().catch(function () { /* opened again below */ });
+    if (stillFor > 2 && !blind) { blind = "Camera stopped, starting again"; state(); }
+    if (stillFor > 20) {
+      if (retNo) cancel(); // nobody answered: no token
+      if (ret) endReturn();
+      current = null; latest = null; blind = ""; stop(); state();
+      show("bad", "", "The camera stopped", "Tap the screen to start it again."); return;
+    }
+    if (stillFor % 5 !== 3 || opening) return;
+    var mySession = session; opening = true;
+    openCamera().catch(function () { /* next try in 5 seconds */ }).then(function () {
+      opening = false;
+      if (mySession !== session && !$("start").hidden && stream) stream.getTracks().forEach(function (t) { t.stop(); }); // too late: paused meanwhile
+    });
+  }, 1000);
   async function start() {
     state(); if (asking) return; // one of the two buttons first
     if (!navigator.mediaDevices) { show("bad", "", "No camera here", "Open this page in Safari."); return; }
     try {
       audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume();
-      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
-      video.srcObject = stream; await video.play();
-      track = stream.getVideoTracks()[0];
-      $("torch").hidden = !(track.getCapabilities && track.getCapabilities().torch);
+      await openCamera();
       if ($("big").textContent === "Paused") show("", "", "Ready", "Hold a badge in the square.");
       $("start").hidden = true; paused = false; active = performance.now(); loop(++session); sync(true);
       if (navigator.wakeLock) navigator.wakeLock.request("screen").then(function (w) { if ($("start").hidden) awake = w; else w.release(); }).catch(function () {});
