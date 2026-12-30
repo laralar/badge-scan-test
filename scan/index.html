@@ -200,12 +200,13 @@
 
   // Photo: a picture for somebody to look up later. It is not a visit.
   // auto = it goes with a card already scanned: not one more visit to enter
-  function takePhoto(note, auto) {
+  // instead = the photo it takes the place of ("Take again")
+  function takePhoto(note, auto, instead) {
     var f = Math.min(1, 720 / Math.max(video.videoWidth, video.videoHeight)), c = document.createElement("canvas");
     c.width = Math.round(video.videoWidth * f); c.height = Math.round(video.videoHeight * f);
     c.getContext("2d").drawImage(video, 0, 0, c.width, c.height);
     var src = c.toDataURL("image/jpeg", 0.75);
-    photos.push({ id: "p-" + newId(), time: stamp(new Date()), note: note, auto: auto, data: src.split(",")[1] });
+    photos.push({ id: "p-" + newId(), time: stamp(new Date()), note: note, auto: auto, instead: instead, data: src.split(",")[1] });
     if (!store("photos", photos)) { photos.pop(); store("photos", photos); return false; }
     var pic = $("thumb"); pic.src = src; pic.hidden = false; pic.getAnimations().forEach(function (a) { a.cancel(); });
     pic.animate([{ opacity: 1 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }], 3500).onfinish = function () { pic.hidden = true; pic.removeAttribute("src"); };
@@ -213,22 +214,31 @@
   }
   // of = the note for a new card (offered for 20 seconds), "" = a badge that can't be read, null = no offer
   function offerPhoto(of) {
-    about = of ? { note: of, until: performance.now() + 20000 } : null;
+    about = of ? { note: of, auto: true, until: performance.now() + 20000 } : null;
     $("shot").textContent = of ? "Photo of this card (only if needed)" : "Can't read it? Photo of the front";
     $("shot").hidden = of === null;
   }
   $("shot").onclick = function () {
     if (!about) { $("photo").click(); return; }
-    var saved = video.videoWidth && takePhoto(about.note, true);
+    var a = about, saved = video.videoWidth && takePhoto(a.note, a.auto, a.instead);
     offerPhoto(null); hinted = true;
-    $("last").textContent = saved ? "Photo saved with this card." : "Photo not saved. The scan is saved.";
+    $("last").textContent = !saved ? "Photo not saved." + (a.auto ? " The scan is saved." : "") : a.instead ? "The new photo takes the place of the last one." : "Photo saved with this card.";
+    if (saved) offerAgain(a.note, a.auto);
     flash(); beep(saved ? 660 : 220); state(); sendPhotos();
   };
+  // Blurred, or only the floor: a new photo in place of the one just taken.
+  // A few seconds only, so that it never replaces the photo of the person before
+  function offerAgain(note, auto) {
+    if (list.photos !== "again") return; // the sheet has an older script
+    about = { note: note, auto: auto, instead: photos[photos.length - 1].id, until: performance.now() + 8000 };
+    $("shot").textContent = "Not clear? Take again"; $("shot").hidden = false;
+  }
   $("photo").onclick = function () {
     if (ret) return;
     if (!video.videoWidth || !$("start").hidden) { show("bad", "", "Camera is not on", "Tap to start first."); return; }
     if (!takePhoto("")) { show("bad", "", "Photo not saved", "This phone has no room for more photos. Wait until it is connected again."); beep(220); return; }
     latest = null; hinted = true; show("new", "", "Photo saved", "The visit is entered by hand later.");
+    offerAgain("", undefined);
     flash(); beep(660);
     state(); sendPhotos(); sendBacks();
   };
