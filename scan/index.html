@@ -150,7 +150,7 @@
     return a && dayOf(a) < today ? a : b;
   }
   // Undo is for the scan just made on this phone, while that person is on the screen
-  function offerUndo(yes) { $("undo").hidden = !(yes && list.undo && latest); }
+  function offerUndo(yes) { $("undo").textContent = "Undo"; $("undo").hidden = !(yes && list.undo && latest); }
   // The sheet may not know the undo yet: take today away here
   function forget(who) {
     var a = list.last[who] || "", b = (list.before || {})[who];
@@ -158,6 +158,10 @@
     if (b) list.last[who] = b; else delete list.last[who];
   }
   $("undo").onclick = function () {
+    if (about && about.must) { // no photo of the new card: nothing was saved
+      skip = { who: about.who, at: performance.now() };
+      show("", "Cancelled. No token.", $("big").textContent, "", "Nothing was saved."); flash(); beep(330); return;
+    }
     if (!latest) return;
     var s = latest, today = dayOf(s.time); latest = null;
     undos.push({ id: s.id, who: s.who, time: s.time }); store("undos", undos);
@@ -431,7 +435,9 @@
     }
     var saved = (frame || video.videoWidth) && takePhoto(a.note, a.auto, a.instead);
     offerPhoto(null); hinted = true;
-    if (a.must) { $("verdict").textContent = "Give token"; $("info").textContent = ""; }
+    if (a.must) record(a.code, "", true); // only now it is a visit
+    // The same badge, seen again while it goes back to its owner
+    skip = { who: a.who, at: performance.now(), until: performance.now() + 10000 };
     $("last").textContent = !saved ? "Photo not saved." + (a.auto ? " The scan is saved." : "") : a.instead ? "The new photo takes the place of the last one." : "Photo saved.";
     flash(); beep(saved ? 660 : 220); state(); sendPhotos();
   }
@@ -550,9 +556,19 @@
   };
 
   // answer: "" = just scanned, else what was tapped for somebody who needs approval
-  function record(code, answer) {
-    if (badgeId(code) && answer !== "No token") token();
-    var id = badgeId(code), now = stamp(new Date()), who = id || "code:" + code.slice(0, 200), before = lastFor(who), p = id && byId[id];
+  // good: the photo of a new card is taken
+  function record(code, answer, good) {
+    var id = badgeId(code), c = cardOf(code);
+    // The code may hold no name, so nobody can say whose card it is without a
+    // photo. Nothing is saved or counted before there is one.
+    if (/^card /.test(id || "") && !good && !lastFor(id) && list.photos && video.videoWidth) {
+      latest = null; show("new", "New card: take a photo first", nameOf(code, id), "Face and name must be readable.", "No token yet.");
+      offerPhoto({ text: "Take the photo of this card", must: true, code: code, who: id, auto: true, until: Infinity, note: "Card " + c.no + (c.name ? ", " + c.name : "") });
+      $("undo").textContent = "Cancel"; $("undo").hidden = false;
+      flash(); beep(660); return;
+    }
+    if (id && answer !== "No token") token();
+    var now = stamp(new Date()), who = id || "code:" + code.slice(0, 200), before = lastFor(who), p = id && byId[id];
     var name = id ? nameOf(code, id) : "Unknown code", card = /^card /.test(id || "");
     var info = p ? [p[3], p[4] && "Room " + p[4]].filter(Boolean).join(" · ") : "";
     var old = earlier(who, dayOf(now));
@@ -583,15 +599,13 @@
     var last = old ? when(old) : "No earlier visit recorded";
     if (p) { show("ok", "Give token" + (why ? " · " + why + ", approved" : ""), name, info, last); beep(880); }
     else if (card) {
-      // The code may hold no name, so nobody can say whose card it is without a photo
-      var c = cardOf(code), must = !before && list.photos && video.videoWidth;
-      show("new", must ? "New card: take a photo first" : "Card not linked yet. Give token", name, must ? "Face and name must be readable." : "", last); beep(660);
-      if (list.photos && video.videoWidth) offerPhoto({ text: must ? "Take the photo of this card" : "Photo of this card (only if needed)", must: must, who: who, auto: true, until: must ? Infinity : performance.now() + 10000,
+      show("new", good ? "Give token" : "Card not linked yet. Give token", name, "", last); beep(660);
+      if (!good && list.photos && video.videoWidth) offerPhoto({ text: "Photo of this card (only if needed)", who: who, auto: true, until: performance.now() + 10000,
         note: "Card " + c.no + (c.name ? ", " + c.name : "") });
     }
     else if (id) {
       show("new", "Not on the list yet. Give token", name, "The x comes with the next report.", last); beep(660);
-      if (list.photos && video.videoWidth) offerPhoto({ text: "Photo of the front (only if needed)", auto: true, until: performance.now() + 10000,
+      if (list.photos && video.videoWidth) offerPhoto({ text: "Photo of the front (only if needed)", who: who, auto: true, until: performance.now() + 10000,
         note: "Badge " + id });
     }
     else { show("bad", "Not one of our badges. Saved.", name, "Use the Name button to find the person."); beep(220); }
@@ -682,13 +696,13 @@
           if (ret && ret !== "scan") hit = null;
           // A new card: first its photo, then the next person
           if (about && about.must) {
-            if (hit && badgeId(hit.text) !== about.who) $("last").textContent = "First take the photo of this card, or tap Undo.";
+            if (hit && badgeId(hit.text) !== about.who) $("last").textContent = "First take the photo of this card, or tap Cancel.";
             if (hit) lastSeen = now;
             hit = null;
           }
-          if (hit && skip && now - skip.at < AGAIN_MS && badgeId(hit.text) === skip.who) {
+          if (hit && skip && (now - skip.at < AGAIN_MS || now < skip.until) && badgeId(hit.text) === skip.who) {
             skip.at = now; current = hit.text; skip.since = skip.since || now;
-            if (!skip.told && now - skip.since > 1200) { skip.told = true; $("last").textContent = "To scan this badge again, take it away for 2 seconds."; }
+            if (!skip.until && !skip.told && now - skip.since > 1200) { skip.told = true; $("last").textContent = "To scan this badge again, take it away for 2 seconds."; }
           }
           if (hit) { lastSeen = now; if (hit.text !== current) { current = hit.text; active = now; if (ret) giveBack(hit.text); else record(hit.text); } }
           else if (current && now - lastSeen > GONE_MS) current = null;
