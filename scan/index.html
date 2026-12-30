@@ -99,7 +99,7 @@
   function load(name, fallback) { name = MEM + name; try { return JSON.parse(localStorage.getItem(name)) || fallback; } catch (e) { return fallback; } }
   function store(name, value) { name = MEM + name; try { localStorage.setItem(name, JSON.stringify(value)); return true; } catch (e) { return false; } }
   var queue = load("queue", []), list = load("list", { people: [], last: {} }), mine = load("mine", {}), undos = load("undos", []), photos = load("photos", []), backs = load("backs", []), sendingBack = false, sendingPhoto = false, waitSince = 0;
-  var latest = null, skip = null, busy = 0, hinted = false, ret = "", retDone = null, retNo = null, retTurn = 0, retWho = "", reads = {}, byId = {}, listAt = 0, sending = false, problem = "";
+  var latest = null, skip = null, busy = 0, hinted = false, about = null, ret = "", retDone = null, retNo = null, retTurn = 0, retWho = "", reads = {}, byId = {}, listAt = 0, sending = false, problem = "";
   key = link.get("k") || load("key", ""); // test page only: the code may be in the link
   function index() { byId = {}; list.people.forEach(function (p) { byId[p[0]] = p; }); }
   index();
@@ -142,7 +142,7 @@
     flash(); beep(330); state(); sync(false);
   };
   function show(cls, verdict, big, info, last) {
-    offerUndo(false); $("choice").hidden = true; $("shot").hidden = true;
+    offerUndo(false); $("choice").hidden = true; offerPhoto(null);
     $("panel").className = cls; $("verdict").textContent = verdict; $("big").textContent = big;
     $("info").textContent = info || ""; $("last").textContent = last || "";
   }
@@ -199,7 +199,7 @@
   }
 
   // Photo: a picture for somebody to look up later. It is not a visit.
-  // auto = taken by itself with the scan of an unknown code: that scan is the reminder
+  // auto = it goes with a card already scanned: not one more visit to enter
   function takePhoto(note, auto) {
     var f = Math.min(1, 720 / Math.max(video.videoWidth, video.videoHeight)), c = document.createElement("canvas");
     c.width = Math.round(video.videoWidth * f); c.height = Math.round(video.videoHeight * f);
@@ -211,7 +211,19 @@
     pic.animate([{ opacity: 1 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }], 3500).onfinish = function () { pic.hidden = true; pic.removeAttribute("src"); };
     return true;
   }
-  $("shot").onclick = function () { $("photo").click(); };
+  // of = the note for a new card (offered for 20 seconds), "" = a badge that can't be read, null = no offer
+  function offerPhoto(of) {
+    about = of ? { note: of, until: performance.now() + 20000 } : null;
+    $("shot").textContent = of ? "Photo of this card (only if needed)" : "Can't read it? Photo of the front";
+    $("shot").hidden = of === null;
+  }
+  $("shot").onclick = function () {
+    if (!about) { $("photo").click(); return; }
+    var saved = video.videoWidth && takePhoto(about.note, true);
+    offerPhoto(null); hinted = true;
+    $("last").textContent = saved ? "Photo saved with this card." : "Photo not saved. The scan is saved.";
+    flash(); beep(saved ? 660 : 220); state(); sendPhotos();
+  };
   $("photo").onclick = function () {
     if (ret) return;
     if (!video.videoWidth || !$("start").hidden) { show("bad", "", "Camera is not on", "Tap to start first."); return; }
@@ -358,15 +370,14 @@
     // A return not sent yet and a new visit the same day cancel each other
     backs = backs.filter(function (b) { return b.id !== who || b.day !== now.slice(0, 10); }); store("backs", backs);
     latest = id ? { id: scan, who: who, time: now, at: Date.now(), name: name, info: info } : null;
-    var last = old ? when(old) : "No earlier visit recorded", pic = "";
-    // An ID card of somebody we don't know: a picture by itself, the first time.
-    // Never for other QR codes (links, posters)
-    if (card && !before && list.photos && video.videoWidth && $("find").hidden) {
-      var c = cardOf(code);
-      pic = takePhoto("Card " + c.no + ", " + c.name + ". Type the International ID in the Cards tab", true) ? " Photo taken." : "";
-    }
+    var last = old ? when(old) : "No earlier visit recorded";
     if (p) { show("ok", "Give token" + (why ? " · " + why + ", approved" : ""), name, info, last); beep(880); }
-    else if (card) { show("new", (before ? "Card not linked yet. Saved." : "New card. Saved.") + pic, name, "", last); beep(660); }
+    else if (card) {
+      show("new", before ? "Card not linked yet. Saved." : "New card. Saved.", name, "", last); beep(660);
+      // The name is in the code. A photo only when the name does not say enough
+      var c = cardOf(code);
+      if (list.photos && video.videoWidth) offerPhoto("Card " + c.no + ", " + c.name + ". Type the International ID in the Cards tab");
+    }
     else if (id) { show("new", "Not on the list yet. Saved.", name, "The name follows with the next list.", last); beep(660); }
     else { show("bad", "Not one of our badges. Saved.", name, "Use the Name button to find the person."); beep(220); }
     offerUndo(id); flash(); state(); sync(false); sendPhotos();
@@ -431,10 +442,11 @@
   }
   // A worn or folded badge: after 3 seconds without a result offer a photo
   function hint(seen, now) {
+    if (about) { if (now < about.until) return; offerPhoto(null); }
     if (!seen) { busy = 0; hinted = false; return; }
     busy = busy || now;
     if (hinted || now - busy < 3000 || ret || !list.photos) return;
-    hinted = true; $("shot").hidden = false;
+    hinted = true; offerPhoto("");
   }
 
   async function loop(mySession) {
