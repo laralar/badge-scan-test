@@ -157,11 +157,12 @@
     if (dayOf(a) !== thisDay()) return;
     if (b) list.last[who] = b; else delete list.last[who];
   }
+  function cancelCard() { // no photo of the new card: nothing was saved
+    skip = { who: about.who, at: performance.now() };
+    show("", "Cancelled. No token.", $("big").textContent, "", "Nothing was saved."); flash(); beep(330);
+  }
   $("undo").onclick = function () {
-    if (about && about.must) { // no photo of the new card: nothing was saved
-      skip = { who: about.who, at: performance.now() };
-      show("", "Cancelled. No token.", $("big").textContent, "", "Nothing was saved."); flash(); beep(330); return;
-    }
+    if (about && about.must) { cancelCard(); return; }
     if (!latest) return;
     var s = latest, today = dayOf(s.time); latest = null;
     undos.push({ id: s.id, who: s.who, time: s.time }); store("undos", undos);
@@ -374,19 +375,19 @@
   function check(a) {
     checking = a; frame = picture(1920); down = {}; view = { x: 0, y: 0, z: 1 }; place();
     $("which").textContent = "Can you see the face and read the name?";
-    $("leave").hidden = true; $("skip").disabled = false; $("skip").textContent = "Take again"; $("who").textContent = "Good";
+    $("leave").hidden = !a.must; $("leave").textContent = "Cancel"; $("skip").disabled = false; $("skip").textContent = "Take again"; $("who").textContent = "Good";
     $("large").src = frame.toDataURL("image/jpeg", 0.85); $("names").hidden = false;
   }
   function checked(good) {
     var a = checking;
     checking = null; $("names").hidden = true; $("large").removeAttribute("src");
-    $("leave").hidden = false; $("skip").textContent = "Skip"; $("who").textContent = "Name";
+    $("leave").hidden = false; $("leave").textContent = "Close"; $("skip").textContent = "Skip"; $("who").textContent = "Name";
     if (good) takeIt(a);
     else offerPhoto(Object.assign({}, a, { text: "Take the photo", until: a.must ? a.until : performance.now() + 30000 }));
     frame = null;
   }
   $("skip").onclick = function () { if (checking) { checked(false); return; } at++; showPhoto(); };
-  $("leave").onclick = function () { naming = null; $("names").hidden = true; $("large").removeAttribute("src"); state(); };
+  $("leave").onclick = function () { if (checking) { checked(false); cancelCard(); return; } naming = null; $("names").hidden = true; $("large").removeAttribute("src"); state(); };
   $("who").onclick = function () { if (checking) { checked(true); return; } $("q").value = ""; search(); $("find").hidden = false; $("q").focus(); };
   function nameIt(p) {
     if (!confirm("This is " + p[1] + (p[4] ? ", room " + p[4] : "") + "?")) return;
@@ -423,7 +424,7 @@
   }
   $("shot").onclick = function () {
     if (!about) { $("photo").click(); return; }
-    if (video.videoWidth) check(about);
+    if (video.videoWidth) { about.unseen = false; check(about); }
   };
   function takeIt(a) {
     if (a.byHand) {
@@ -437,7 +438,7 @@
     offerPhoto(null); hinted = true;
     if (a.must) record(a.code, "", true); // only now it is a visit
     // The same badge, seen again while it goes back to its owner
-    skip = { who: a.who, at: performance.now(), until: performance.now() + 10000 };
+    skip = { who: a.who, at: performance.now(), until: performance.now() + 2000 };
     $("last").textContent = !saved ? "Photo not saved." + (a.auto ? " The scan is saved." : "") : a.instead ? "The new photo takes the place of the last one." : "Photo saved.";
     flash(); beep(saved ? 660 : 220); state(); sendPhotos();
   }
@@ -565,6 +566,9 @@
       latest = null; show("new", "New card: take a photo first", nameOf(code, id), "Face and name must be readable.", "No token yet.");
       offerPhoto({ text: "Take the photo of this card", must: true, code: code, who: id, auto: true, until: Infinity, note: "Card " + c.no + (c.name ? ", " + c.name : "") });
       $("undo").textContent = "Cancel"; $("undo").hidden = false;
+      // QR code, face and name are on the same side: the picture is taken by itself, half a second later, when the card is still
+      var first = about;
+      setTimeout(function () { if (about === first && !checking && $("start").hidden && $("find").hidden && video.videoWidth) { first.unseen = true; check(first); } }, 500);
       flash(); beep(660); return;
     }
     if (id && answer !== "No token") token();
@@ -721,7 +725,7 @@
   }
   addEventListener("pointerdown", function () { active = performance.now(); });
   addEventListener("input", function () { active = performance.now(); });
-  function stop() { if (checking) checked(true); session++; light = false; if (awake) { awake.release().catch(function () {}); awake = null; } if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); $("start").hidden = false; }
+  function stop() { if (checking) checked(!checking.unseen); session++; light = false; if (awake) { awake.release().catch(function () {}); awake = null; } if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); $("start").hidden = false; }
   async function start() {
     state(); if (asking) return; // one of the two buttons first
     if (!navigator.mediaDevices) { show("bad", "", "No camera here", "Open this page in Safari."); return; }
