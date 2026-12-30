@@ -100,7 +100,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   // Shown on the first screen. Change it with every publication.
-  var PAGE = "2026-12-31 04:11", script = "";
+  var PAGE = "2026-12-31 04:30", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   var ready = /^[\w-]{20,}$/.test(dep);
@@ -108,7 +108,7 @@
   var title = (link.get("n") || "").slice(0, 30);
   if (title) { document.title = title; document.querySelector('meta[name="apple-mobile-web-app-title"]').content = title; }
   var API = "https://script.google.com/macros/s/" + dep + "/exec";
-  var SIZE = 640, GONE_MS = 600, AGAIN_MS = 1500, LATE_MS = 60000, REFRESH_MS = 180000, IDLE_MS = 120000;
+  var SIZE = 640, GONE_MS = 600, AGAIN_MS = 1500, LATE_MS = 60000, REFRESH_MS = 180000, IDLE_MS = 30000, OPEN_MS = 120000;
   var video = $("v"), canvas = document.createElement("canvas"), ctx = canvas.getContext("2d", { willReadFrequently: true });
   var stream, track, audio, session = 0, light = false, current = null, lastSeen = 0, active = 0, awake = null;
 
@@ -509,10 +509,13 @@
     async function look() {
       ret = "busy"; show("ret", "Return token", name, info, "Looking up the last visit");
       try {
-        var day = (await call({ look: id })).day;
+        // The list of now, from the names that are prepared: "look" reads every page, 15 seconds
+        var got = (await call({ scans: [], list: true })).list;
         if (turn !== retTurn) return;
+        if (!got) throw new Error("no list");
+        var at = got.last[id] || "", day = dayOf(at);
         if (!day) { endReturn(id); show("", "Return token", name, info, "No visit recorded. Nothing to remove."); return; }
-        ask(day, false);
+        ask(day, at.length <= 10);
       } catch (e) {
         if (turn !== retTurn) return;
         show("bad", "Nothing removed yet", name, info, "No connection. Please try again."); question("Try again", look);
@@ -693,7 +696,9 @@
   async function loop(mySession) {
     while (mySession === session) {
       // Not while something waits to be sent: a locked phone sends nothing
-      if (performance.now() - active > (waitSince ? 5 * IDLE_MS : IDLE_MS)) { standby(); return; }
+      // and longer while something is open: the pause answers a question with "No token"
+      var open = ret || retNo || about || checking || !$("find").hidden || !$("names").hidden;
+      if (performance.now() - active > (waitSince ? 600000 : open ? OPEN_MS : IDLE_MS)) { standby(); return; }
       if (video.readyState >= 2 && video.videoWidth && $("find").hidden && $("names").hidden) {
         var side = Math.min(video.videoWidth, video.videoHeight) * 0.8;
         canvas.width = canvas.height = SIZE;
