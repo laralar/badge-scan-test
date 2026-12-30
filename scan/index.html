@@ -31,7 +31,7 @@
   #big { font-size: 32px; line-height: 1.15; font-weight: 700; overflow-wrap: anywhere; margin: 4px 0 }
   #last { font-size: 21px; margin-top: 6px; white-space: pre-line }
   #choice { display: flex; gap: 12px }
-  #undo, #choice button { display: block; min-height: 52px; margin-top: 12px; padding: 0 22px; border: 2px solid #fff; border-radius: 12px; background: none; font-weight: 600 }
+  #shot, #undo, #choice button { display: block; min-height: 52px; margin-top: 12px; padding: 0 22px; border: 2px solid #fff; border-radius: 12px; background: none; font-weight: 600 }
   #find { position: absolute; inset: 0; background: #111; padding: calc(12px + env(safe-area-inset-top)) 14px 14px; display: flex; flex-direction: column; gap: 10px; z-index: 2 }
   #find div { display: flex; gap: 8px }
   #q { flex: 1; min-width: 0; min-height: 48px; padding: 0 14px; border: 1px solid #777; border-radius: 12px; background: #222 }
@@ -43,7 +43,7 @@
   #enter label { font-size: 24px; font-weight: 600 }
   #code { min-height: 56px; padding: 0 14px; border: 1px solid #777; border-radius: 12px; background: #222; font-size: 24px; text-transform: uppercase }
   #enter button { min-height: 56px; border: 0; border-radius: 12px; background: #0b6b35; font-weight: 600 }
-  #yes { flex: 1 } #choice #yes { background: #fff; color: #5b2a86 }
+  #shot { width: 100%; background: #fff; color: #1c4f9c } #yes { flex: 1 } #choice #yes { background: #fff; color: #5b2a86 }
   [hidden] { display: none !important }
 </style>
 </head>
@@ -64,6 +64,7 @@
 </div>
 <div id="panel" aria-live="assertive">
   <div id="verdict"></div><div id="big">Ready</div><div id="info">Hold a badge in the square.</div><div id="last"></div>
+  <button id="shot" hidden>Take photo of the name</button>
   <button id="undo" hidden>Undo</button>
   <div id="choice" hidden><button id="yes">Yes, remove</button><button id="no">Cancel</button></div>
 </div>
@@ -98,7 +99,7 @@
   function load(name, fallback) { name = MEM + name; try { return JSON.parse(localStorage.getItem(name)) || fallback; } catch (e) { return fallback; } }
   function store(name, value) { name = MEM + name; try { localStorage.setItem(name, JSON.stringify(value)); return true; } catch (e) { return false; } }
   var queue = load("queue", []), list = load("list", { people: [], last: {} }), mine = load("mine", {}), undos = load("undos", []), photos = load("photos", []), backs = load("backs", []), sendingBack = false, sendingPhoto = false, waitSince = 0;
-  var latest = null, skip = null, ret = "", retDone = null, retTurn = 0, retWho = "", reads = {}, byId = {}, listAt = 0, sending = false, problem = "";
+  var latest = null, wanted = "", skip = null, ret = "", retDone = null, retTurn = 0, retWho = "", reads = {}, byId = {}, listAt = 0, sending = false, problem = "";
   key = link.get("k") || load("key", ""); // test page only: the code may be in the link
   function index() { byId = {}; list.people.forEach(function (p) { byId[p[0]] = p; }); }
   index();
@@ -141,7 +142,7 @@
     flash(); beep(330); state(); sync(false);
   };
   function show(cls, verdict, big, info, last) {
-    offerUndo(false); $("choice").hidden = true;
+    offerUndo(false); $("choice").hidden = true; $("shot").hidden = true; wanted = "";
     $("panel").className = cls; $("verdict").textContent = verdict; $("big").textContent = big;
     $("info").textContent = info || ""; $("last").textContent = last || "";
   }
@@ -210,11 +211,20 @@
     pic.animate([{ opacity: 1 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }], 3500).onfinish = function () { pic.hidden = true; pic.removeAttribute("src"); };
     return true;
   }
+  // A badge has its number on the back and the name on the front: that needs a tap
+  function wantPhoto(id) {
+    if (!list.photos) return;
+    wanted = "Number " + id + ", not on the list"; $("shot").hidden = false;
+    $("info").textContent = "Turn the badge over to the name.";
+  }
+  $("shot").onclick = function () { $("photo").click(); };
   $("photo").onclick = function () {
     if (ret) return;
     if (!video.videoWidth || !$("start").hidden) { show("bad", "", "Camera is not on", "Tap to start first."); return; }
-    if (!takePhoto("", false)) { show("bad", "", "Photo not saved", "This phone has no room for more photos. Wait until it is connected again."); beep(220); return; }
-    latest = null; show("new", "", "Photo saved", "For later, in the Photos tab. It does not count as a visit.");
+    var w = wanted, name = $("big").textContent, s = latest;
+    if (!takePhoto(w, !!w)) { show("bad", "", "Photo not saved", "This phone has no room for more photos. Wait until it is connected again."); beep(220); return; }
+    if (w) { show("new", "Photo saved", name, "The scan and the photo are saved."); offerUndo(s); }
+    else { latest = null; show("new", "", "Photo saved", "For later, in the Photos tab. It does not count as a visit."); }
     flash(); beep(660);
     state(); sendPhotos(); sendBacks();
   };
@@ -329,7 +339,7 @@
     if (before.slice(0, 10) === now.slice(0, 10)) {
       show("again", "Already scanned today", name, info, (before.length > 10 ? "At " + before.slice(11, 16) : "Marked today") +
         (reads[who] > 1 ? " · badge read " + reads[who] + " times" : "") + (old ? "\n" + when(old) : ""));
-      offerUndo(latest && latest.who === who && Date.now() - latest.at < LATE_MS);
+      offerUndo(latest && latest.who === who && Date.now() - latest.at < LATE_MS); if (id && !p && !card) wantPhoto(id);
       flash(); beep(440, 2); return;
     }
     var scan = "s-" + newId();
@@ -340,15 +350,15 @@
     backs = backs.filter(function (b) { return b.id !== who || b.day !== now.slice(0, 10); }); store("backs", backs);
     latest = id ? { id: scan, who: who, time: now, at: Date.now(), name: name, info: info } : null;
     var last = old ? when(old) : "No earlier visit recorded", pic = "";
-    // A card or badge of somebody we don't know: a picture by itself, the first time.
+    // An ID card of somebody we don't know: a picture by itself, the first time.
     // Never for other QR codes (links, posters)
-    if (id && !p && !before && list.photos && video.videoWidth && $("find").hidden) {
-      var c = card && cardOf(code);
-      pic = takePhoto(c ? "Card " + c.no + ", " + c.name + ". Type the International ID in the Cards tab" : "Number " + id + ", not on the list", true) ? " Photo taken." : "";
+    if (card && !before && list.photos && video.videoWidth && $("find").hidden) {
+      var c = cardOf(code);
+      pic = takePhoto("Card " + c.no + ", " + c.name + ". Type the International ID in the Cards tab", true) ? " Photo taken." : "";
     }
     if (p) { show("ok", "Give token", name, info, last); beep(880); }
     else if (card) { show("new", (before ? "Card not linked yet. Saved." : "New card. Saved.") + pic, name, "", last); beep(660); }
-    else if (id) { show("new", "Not on the list. Saved." + pic, name, info, last); beep(660); }
+    else if (id) { show("new", "Not on the list. Saved.", name, info, last); wantPhoto(id); beep(660); }
     else { show("bad", "Not one of our badges. Saved.", name, "Use the Name button to find the person."); beep(220); }
     offerUndo(id); flash(); state(); sync(false); sendPhotos();
   }
