@@ -269,14 +269,21 @@
     undos.forEach(function (u) { if (u.who === old) u.who = id; });
   }
 
+  // What the camera sees, or the picture just looked at (frame)
+  var frame = null, checking = null;
+  function picture(max) {
+    var from = frame || video, w = from.videoWidth || from.width, h = from.videoHeight || from.height, f = Math.min(1, max / Math.max(w, h)), c = document.createElement("canvas");
+    c.width = Math.round(w * f); c.height = Math.round(h * f);
+    c.getContext("2d").drawImage(from, 0, 0, c.width, c.height);
+    return c;
+  }
   // Photo: a picture for somebody to look up later. It is not a visit.
   // auto = it goes with a card already scanned: not one more visit to enter
   // instead = the photo it takes the place of ("Take again")
   function takePhoto(note, auto, instead) {
-    var f = Math.min(1, 720 / Math.max(video.videoWidth, video.videoHeight)), c = document.createElement("canvas");
-    c.width = Math.round(video.videoWidth * f); c.height = Math.round(video.videoHeight * f);
-    c.getContext("2d").drawImage(video, 0, 0, c.width, c.height);
-    var src = c.toDataURL("image/jpeg", 0.75);
+    // Of a card somebody has to know the face again: larger
+    var src = picture(/^Card /.test(note) ? 1280 : 720).toDataURL("image/jpeg", 0.75);
+    if (src.length > 580000) src = picture(720).toDataURL("image/jpeg", 0.75); // more than the sheet takes
     photos.push({ id: "p-" + newId(), time: stamp(new Date()), note: note, auto: auto, instead: instead, data: src.split(",")[1] });
     if (!store("photos", photos)) { photos.pop(); store("photos", photos); return false; }
     // Somebody has to read the name later: a sharp copy stays here until then
@@ -300,9 +307,7 @@
     });
   }
   function keepPhoto(p) {
-    var f = Math.min(1, 1600 / Math.max(video.videoWidth, video.videoHeight)), c = document.createElement("canvas"), one = { id: p.id, time: p.time, note: p.note };
-    c.width = Math.round(video.videoWidth * f); c.height = Math.round(video.videoHeight * f);
-    c.getContext("2d").drawImage(video, 0, 0, c.width, c.height);
+    var c = picture(1600), one = { id: p.id, time: p.time, note: p.note };
     kept.push(one);
     // Later: nobody waits for it at the counter
     setTimeout(function () {
@@ -361,9 +366,24 @@
     if (p) $("large").src = p.src; else { forgetPhoto(mineNow.id); showPhoto(); }
   }
   $("toname").onclick = function () { at = 0; showPhoto(); };
-  $("skip").onclick = function () { at++; showPhoto(); };
+  // Nobody can find the person with a bad photo, so somebody looks at it first. If the phone is put away, the photo is kept.
+  function check(a) {
+    checking = a; frame = picture(1920); down = {}; view = { x: 0, y: 0, z: 1 }; place();
+    $("which").textContent = "Can you see the face and read the name?";
+    $("leave").hidden = true; $("skip").disabled = false; $("skip").textContent = "Take again"; $("who").textContent = "Good";
+    $("large").src = frame.toDataURL("image/jpeg", 0.85); $("names").hidden = false;
+  }
+  function checked(good) {
+    var a = checking;
+    checking = null; $("names").hidden = true; $("large").removeAttribute("src");
+    $("leave").hidden = false; $("skip").textContent = "Skip"; $("who").textContent = "Name";
+    if (good) takeIt(a);
+    else offerPhoto(Object.assign({}, a, { text: "Take the photo", until: a.must ? a.until : performance.now() + 30000 }));
+    frame = null;
+  }
+  $("skip").onclick = function () { if (checking) { checked(false); return; } at++; showPhoto(); };
   $("leave").onclick = function () { naming = null; $("names").hidden = true; $("large").removeAttribute("src"); state(); };
-  $("who").onclick = function () { $("q").value = ""; search(); $("find").hidden = false; $("q").focus(); };
+  $("who").onclick = function () { if (checking) { checked(true); return; } $("q").value = ""; search(); $("find").hidden = false; $("q").focus(); };
   function nameIt(p) {
     if (!confirm("This is " + p[1] + (p[4] ? ", room " + p[4] : "") + "?")) return;
     var card = /^Card ([a-z0-9]+)/i.exec(naming.note || "");
@@ -399,30 +419,27 @@
   }
   $("shot").onclick = function () {
     if (!about) { $("photo").click(); return; }
-    var a = about, saved = video.videoWidth && takePhoto(a.note, a.auto, a.instead);
-    if (!saved && a.must && !video.videoWidth) return;
+    if (video.videoWidth) check(about);
+  };
+  function takeIt(a) {
+    if (a.byHand) {
+      token(); offerPhoto(null);
+      if (!takePhoto("")) { show("bad", "", "Photo not saved", "This phone has no room for more photos. Wait until it is connected again."); beep(220); return; }
+      latest = null; hinted = true; show("new", "Give token", "Photo saved", "The name is entered later.");
+      flash(); beep(660); state(); sendPhotos(); sendBacks();
+      return;
+    }
+    var saved = (frame || video.videoWidth) && takePhoto(a.note, a.auto, a.instead);
     offerPhoto(null); hinted = true;
     if (a.must) { $("verdict").textContent = "Give token"; $("info").textContent = ""; }
     $("last").textContent = !saved ? "Photo not saved." + (a.auto ? " The scan is saved." : "") : a.instead ? "The new photo takes the place of the last one." : "Photo saved.";
-    if (saved) offerAgain(a.note, a.auto);
     flash(); beep(saved ? 660 : 220); state(); sendPhotos();
-  };
-  // Blurred, or only the floor: a new photo in place of the one just taken.
-  // A few seconds only, so that it never replaces the photo of the person before
-  function offerAgain(note, auto) {
-    if (list.photos !== "again") return; // the sheet has an older script
-    offerPhoto({ text: "Not clear? Take again", note: note, auto: auto, instead: photos[photos.length - 1].id, until: performance.now() + 8000 });
   }
   $("photo").onclick = function () {
     if (ret) return;
     if (about && about.must) { $("shot").click(); return; }
     if (!video.videoWidth || !$("start").hidden) { show("bad", "", "Camera is not on", "Tap to start first."); return; }
-    token();
-    if (!takePhoto("")) { show("bad", "", "Photo not saved", "This phone has no room for more photos. Wait until it is connected again."); beep(220); return; }
-    latest = null; hinted = true; show("new", "", "Photo saved", "The visit is entered by hand later.");
-    offerAgain("", undefined);
-    flash(); beep(660);
-    state(); sendPhotos(); sendBacks();
+    check({ note: "", byHand: true });
   };
   async function sendPhotos() {
     if (sendingPhoto || !photos.length || !key || !ready) return;
@@ -653,7 +670,7 @@
     while (mySession === session) {
       // Not while something waits to be sent: a locked phone sends nothing
       if (performance.now() - active > (waitSince ? 5 * IDLE_MS : IDLE_MS)) { standby(); return; }
-      if (video.readyState >= 2 && video.videoWidth && $("find").hidden) {
+      if (video.readyState >= 2 && video.videoWidth && $("find").hidden && $("names").hidden) {
         var side = Math.min(video.videoWidth, video.videoHeight) * 0.8;
         canvas.width = canvas.height = SIZE;
         ctx.drawImage(video, (video.videoWidth - side) / 2, (video.videoHeight - side) / 2, side, side, 0, 0, SIZE, SIZE);
@@ -690,7 +707,7 @@
   }
   addEventListener("pointerdown", function () { active = performance.now(); });
   addEventListener("input", function () { active = performance.now(); });
-  function stop() { session++; light = false; if (awake) { awake.release().catch(function () {}); awake = null; } if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); $("start").hidden = false; }
+  function stop() { if (checking) checked(true); session++; light = false; if (awake) { awake.release().catch(function () {}); awake = null; } if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); $("start").hidden = false; }
   async function start() {
     state(); if (asking) return; // one of the two buttons first
     if (!navigator.mediaDevices) { show("bad", "", "No camera here", "Open this page in Safari."); return; }
