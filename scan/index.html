@@ -23,6 +23,7 @@
   #start { position: absolute; inset: 0; width: 100%; border: 0; background: #111; font-size: 24px; font-weight: 600; padding: 24px; white-space: pre-line }
   #first { position: absolute; left: 24px; right: 24px; bottom: 24px; display: flex; flex-direction: column; gap: 12px } #start[hidden] + #first { display: none }
   #first button { min-height: 52px; border: 2px solid #fff; border-radius: 12px; background: #111; font-weight: 600 }
+  #about { font-size: 13px; color: #aaa; text-align: center; pointer-events: none }
   #bar { position: absolute; left: 12px; right: 12px; top: calc(12px + env(safe-area-inset-top)); display: flex; flex-wrap: wrap; gap: 8px }
   #bar button { flex: 1; justify-content: center }
   .pill { min-height: 44px; padding: 0 16px; border: 0; border-radius: 22px; background: rgba(0,0,0,.65); display: flex; align-items: center }
@@ -63,7 +64,7 @@
   <div id="flash"></div>
   <img id="thumb" alt="The picture just taken" hidden>
   <button id="start">Tap to start</button>
-  <div id="first"><button id="toname" hidden></button><button id="cont" hidden></button><button id="zero" hidden></button></div>
+  <div id="first"><button id="toname" hidden></button><button id="cont" hidden></button><button id="zero" hidden></button><div id="about"></div></div>
   <div id="bar">
     <div id="state" class="pill" role="status">Starting</div>
     <button id="torch" class="pill" hidden>Light</button>
@@ -98,6 +99,8 @@
 <script>
 (function () {
   var $ = function (id) { return document.getElementById(id); };
+  // Shown on the first screen. Change it with every publication.
+  var PAGE = "2026-12-31 02:16", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   var ready = /^[\w-]{20,}$/.test(dep);
@@ -118,6 +121,7 @@
   var latest = null, skip = null, busy = 0, hinted = false, about = null, given = load("given", null), begin = load("begin", null) || null, asking = false, paused = false, recount = false, ret = "", retDone = null, retNo = null, retTurn = 0, retWho = "", reads = {}, byId = {}, listAt = 0, sending = false, problem = "";
   key = link.get("k") || load("key", ""); // test page only: the code may be in the link
   function index() { byId = {}; list.people.forEach(function (p) { byId[p[0]] = p; }); }
+  script = String(load("script", "")); versions();
   index();
 
   function two(n) { return (n < 10 ? "0" : "") + n; }
@@ -233,7 +237,9 @@
     $("zero").textContent = next ? "New distribution: " + dayName(now) : "New distribution: count from 0 (now " + total + ")";
   }
   // Two answers at the same time may come in the wrong order: ask once more
+  function versions() { $("about").textContent = "Page " + PAGE + (script ? " \u00b7 Script " + script : ""); }
   function counted(d, other) {
+    if (d.version && d.version !== script) { script = String(d.version).slice(0, 16); store("script", script); versions(); }
     if (begin && d.started === begin.at) { begin = null; store("begin", begin); }
     if (d.starts) { list.starts = d.starts; store("list", list); }
     if (d.tokens && !begin) { given = d.tokens; store("given", given); }
