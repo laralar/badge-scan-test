@@ -139,7 +139,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   // Shown on the first screen. Change it with every publication.
-  var PAGE = "2026-12-31 20:30", script = "";
+  var PAGE = "2026-12-31 20:32", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   var ready = /^[\w-]{20,}$/.test(dep);
@@ -729,7 +729,7 @@
   }
   $("shot").onclick = function () {
     if (!about) { $("photo").click(); return; }
-    if (video.videoWidth) { about.unseen = false; check(about); }
+    if (video.videoWidth) check(about);
   };
   function takeIt(a) {
     if (a.byHand) {
@@ -890,12 +890,9 @@
     // The code may hold no name, so nobody can say whose card it is without a
     // photo. Nothing is saved or counted before there is one.
     if (/^card /.test(id || "") && !good && !lastFor(id) && list.photos && video.videoWidth) {
-      latest = null; show("new", "New card: take a photo first", nameOf(code, id), "Face and name must be readable.", "No token yet.");
-      offerPhoto({ text: "Take the photo of this card", must: true, code: code, who: id, auto: true, until: Infinity, note: "Card " + c.no + (c.name ? ", " + c.name : "") });
+      latest = null; show("new", "New card: take a photo first", nameOf(code, id), "Hold the card still, then tap the white button.", "No token yet.");
+      offerPhoto({ text: "Take the photo", must: true, code: code, who: id, auto: true, until: Infinity, note: "Card " + c.no + (c.name ? ", " + c.name : "") });
       $("undo").textContent = "Cancel"; $("undo").hidden = false;
-      // QR code, face and name are on the same side: the picture is taken by itself, half a second later, when the card is still
-      var first = about;
-      setTimeout(function () { if (about === first && !checking && $("start").hidden && $("find").hidden && video.videoWidth) { first.unseen = true; check(first); } }, 500);
       flash(); beep(660); return;
     }
     if (id && answer !== "No token") token();
@@ -1070,7 +1067,7 @@
   }
   addEventListener("pointerdown", function () { active = performance.now(); });
   addEventListener("input", function () { active = performance.now(); });
-  function stop() { if (checking) checked(!checking.unseen && !(checking.byHand && cat)); // by hand only "Good" counts
+  function stop() { if (checking) checked(!(checking.byHand && cat)); // by hand only "Good" counts
     session++; light = false; if (awake) { awake.release().catch(function () {}); awake = null; } if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); video.classList.add("dim"); $("start").hidden = false; }
   async function openCamera() {
     var s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
