@@ -20,6 +20,7 @@
   button, input { font: inherit; color: inherit }
   #cam { position: relative; flex: 1; min-height: 0; background: #000 }
   video { width: 100%; height: 100%; object-fit: cover; display: block }
+  video.dim { opacity: .01 }
   #frame { position: absolute; top: 50%; left: 50%; width: min(62vw, 36vh); aspect-ratio: 1;
     transform: translate(-50%, -50%); border: 3px solid rgba(255,255,255,.8); border-radius: 18px }
   #flash { position: absolute; inset: 0; opacity: 0; pointer-events: none }
@@ -92,7 +93,7 @@
 </head>
 <body>
 <div id="cam">
-  <video id="v" playsinline muted autoplay></video>
+  <video id="v" class="dim" playsinline muted autoplay></video>
   <div id="frame"></div>
   <div id="flash"></div>
   <img id="thumb" alt="The picture just taken" hidden>
@@ -138,7 +139,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   // Shown on the first screen. Change it with every publication.
-  var PAGE = "2026-12-31 20:06", script = "";
+  var PAGE = "2026-12-31 20:17", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   var ready = /^[\w-]{20,}$/.test(dep);
@@ -1073,11 +1074,16 @@
   addEventListener("pointerdown", function () { active = performance.now(); });
   addEventListener("input", function () { active = performance.now(); });
   function stop() { if (checking) checked(!checking.unseen && !(checking.byHand && cat)); // by hand only "Good" counts
-    session++; light = false; if (awake) { awake.release().catch(function () {}); awake = null; } if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); $("start").hidden = false; }
+    session++; light = false; if (awake) { awake.release().catch(function () {}); awake = null; } if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); video.classList.add("dim"); $("start").hidden = false; }
   async function openCamera() {
     var s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
     if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
-    stream = s; video.srcObject = s; await video.play();
+    // Safari shows the first pictures small and then makes them larger: not seen until that
+    // is over. Badges are read meanwhile.
+    stream = s; video.classList.add("dim"); video.srcObject = s;
+    var seen = function () { setTimeout(function () { if (stream === s && s.getVideoTracks()[0].readyState === "live") video.classList.remove("dim"); }, 250); };
+    if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(seen); else seen();
+    await video.play();
     track = s.getVideoTracks()[0]; light = false;
     $("torch").hidden = !(track.getCapabilities && track.getCapabilities().torch);
   }
