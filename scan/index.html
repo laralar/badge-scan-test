@@ -117,7 +117,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   // Shown on the first screen. Change it with every publication.
-  var PAGE = "2026-12-31 19:12", script = "";
+  var PAGE = "2026-12-31 19:34", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   var ready = /^[\w-]{20,}$/.test(dep);
@@ -138,7 +138,7 @@
   var latest = null, skip = null, busy = 0, hinted = false, about = null, given = load("given", null), begin = load("begin", null) || null, asking = false, paused = false, recount = false, ret = "", retDone = null, retNo = null, retTurn = 0, retWho = "", reads = {}, byId = {}, listAt = 0, sending = false, problem = "", blind = "";
   // Categories (list.tally, from the sheet): cat = the one whose scan page is open,
   // away = opened with "-", cats = [distribution, { category: tokens }] from the sheet
-  var cat = "", away = false, openedAt = 0, cats = load("cats", null), catOf = load("catOf", {}), shots = load("shots", []), drawn = "", askedAt = 0, fading = 0;
+  var cat = "", away = false, cats = load("cats", null), catOf = load("catOf", {}), shots = load("shots", []), drawn = "", askedAt = 0, fading = 0;
   var COLORS = ["#8e7557", "#97c86d", "#fac255", "#cfc482", "#ce5950", "#8e7557", "#7f9fd0", "#5fb3a8"];
   key = link.get("k") || load("key", "");
   function index() { byId = {}; list.people.forEach(function (p) { byId[p[0]] = p; }); }
@@ -216,11 +216,13 @@
   function atHome() { return tally() && !$("home").hidden; }
   function distNow() { return startAt(stamp(new Date())) || thisDay(); }
   // Tokens of a category: what the sheet has counted, and what it does not know yet
+  // A photo of a token taken back is one less
+  function tokensOf(items) { return items.reduce(function (n, p) { return n + (p.auto || p.instead ? 0 : p.back ? -1 : 1); }, 0); }
   function inCat(name) {
     var from = startAt(stamp(new Date())), n = cats && cats[0] === distNow() ? cats[1][name] || 0 : 0;
     function mineIn(o) { return o.cat === name && (o.time || "") >= from; }
-    n += queue.filter(function (q) { return mineIn(q) && q.answer !== "No token" && badgeId(q.code); }).length + photos.filter(function (p) { return mineIn(p) && !p.auto && !p.instead; }).length;
-    return Math.max(0, n - undos.filter(mineIn).length - backs.filter(function (b) { return b.cat === name && b.day === thisDay(); }).length);
+    n += queue.filter(function (q) { return mineIn(q) && q.answer !== "No token" && badgeId(q.code); }).length + tokensOf(photos.filter(mineIn));
+    return Math.max(0, n - tokensOf(undos.filter(mineIn)) - backs.filter(function (b) { return b.cat === name && b.day === thisDay(); }).length);
   }
   function categoryOf(who) {
     var m = catOf[who];
@@ -241,38 +243,31 @@
   }
   function openCat(name, minus) {
     if (asking) return;
-    cat = name; away = minus; openedAt = performance.now(); hinted = false; busy = 0; current = null; ret = ""; retDone = retNo = null;
+    cat = name; away = minus; hinted = false; busy = 0; current = null; ret = ""; retDone = retNo = null;
     if (minus) {
       skip = null; ret = "scan";
       show("ret", "Remove a token · " + name, "Scan the badge", "Of the person who gives the token back.");
-      var shot = lastShot(name);
-      if (shot) offerPhoto({ text: "No badge: remove the photo token of " + shot.time.slice(11, 16) });
     } else {
       // The badge of the person before may still be in view
       if (latest && latest.who && Date.now() - latest.at < 6000) skip = { who: latest.who, at: performance.now() };
       show("", "Token · " + name, "Scan the badge", "Hold it in the square.");
     }
-    state(); if (!$("start").hidden) start();
-  }
-  // Tokens given with a photo, on this phone: nobody can scan them back
-  function lastShot(name) {
-    var from = startAt(stamp(new Date())) || thisDay();
-    return shots.filter(function (s) { return s.cat === name && s.time >= from; }).pop();
+    offerCat(); state(); if (!$("start").hidden) start();
   }
   function dropShot(shot) {
     shots = shots.filter(function (s) { return s.id !== shot.id; }); store("shots", shots);
     var at = photos.findIndex(function (p) { return p.id === shot.id; });
     if (at > 0 || (at === 0 && !sendingPhoto)) { photos.splice(at, 1); store("photos", photos); } // not sent yet
-    else { undos.push({ id: shot.id, who: "", time: shot.time, cat: shot.cat }); store("undos", undos); }
+    else { undos.push({ id: shot.id, who: "", time: shot.time, cat: shot.cat, back: shot.back }); store("undos", undos); }
     forgetPhoto(shot.id);
-    show("", "Token removed · " + shot.cat, "Photo of " + shot.time.slice(11, 16), "It does not count any more."); flash(); beep(330);
+    show("", (shot.back ? "Undone. The token counts again · " : "Token removed · ") + shot.cat, "Photo of " + shot.time.slice(11, 16), "This photo does not count any more."); flash(); beep(330);
     goHome(); sync(false);
   }
   function el(tag, text, click) { var e = document.createElement(tag); if (text != null) e.textContent = text; if (click) e.onclick = click; return e; }
   function drawHome(total) {
     var names = tally() ? list.tally : [], box = $("home");
     box.hidden = !names.length || asking || !!cat || !key;
-    $("back").hidden = !cat; if (names.length) $("ret").hidden = true; if (cat && away) $("photo").hidden = true;
+    $("back").hidden = !cat; if (names.length) $("ret").hidden = $("photo").hidden = true;
     document.body.classList.toggle("tally", !!names.length); fade();
     if (box.hidden) return;
     if (drawn !== JSON.stringify(names)) {
@@ -310,15 +305,18 @@
     box.hidden = false; box.scrollTop = 0;
   }
   $("back").onclick = function () {
-    if (retNo) { cancel(); return; } // a question not answered: no token
-    if (about && about.must) cancelCard();
-    else show("", "", "Nothing done", "Tap + or − for the next person.");
-    if (ret) endReturn();
+    if (retNo) cancel(); // a question not answered: no token
+    else {
+      if (about && about.must) cancelCard();
+      else show("", "", "Nothing done", "Tap + or − for the next person.");
+      if (ret) endReturn();
+    }
     goHome();
+    if (!document.hidden) { stop(); state(); } // nobody to scan now. After a scan the camera stays on for the next person
   };
   function totalNow() {
     var today = thisDay(), from = begin ? begin.at : "", here = queue.filter(function (q) { return q.answer !== "No token" && badgeId(q.code) && q.time >= from; }).length +
-      photos.filter(function (p) { return !p.auto && !p.instead && p.time >= from; }).length - undos.filter(function (u) { return !u.time || u.time >= from; }).length -
+      tokensOf(photos.filter(function (p) { return p.time >= from; })) - tokensOf(undos.filter(function (u) { return !u.time || u.time >= from; })) -
       (tally() ? backs.filter(function (b) { return b.day === today; }).length : 0);
     return Math.max(0, (given && given[0] === today ? given[1] : 0) + here);
   }
@@ -425,11 +423,11 @@
   // Photo: a picture for somebody to look up later. It is not a visit.
   // auto = it goes with a card already scanned: not one more visit to enter
   // instead = the photo it takes the place of ("Take again")
-  function takePhoto(note, auto, instead, name) {
+  function takePhoto(note, auto, instead, name, back) {
     // Of a card somebody has to know the face again: larger
     var src = picture(/^Card /.test(note) ? 1280 : 720).toDataURL("image/jpeg", 0.75);
     if (src.length > 580000) src = picture(720).toDataURL("image/jpeg", 0.75); // more than the sheet takes
-    photos.push({ id: "p-" + newId(), time: stamp(new Date()), note: note, auto: auto, instead: instead, cat: name, data: src.split(",")[1] });
+    photos.push({ id: (back ? "p-back-" : "p-") + newId(), back: back || undefined, time: stamp(new Date()), note: note, auto: auto, instead: instead, cat: name, data: src.split(",")[1] });
     if (!store("photos", photos)) { photos.pop(); store("photos", photos); return false; }
     // Somebody has to read the name later: a sharp copy stays here until then
     if (instead) forgetPhoto(instead);
@@ -504,7 +502,7 @@
     if (!kept.length) { naming = null; $("names").hidden = true; state(); return; }
     at = at % kept.length; naming = kept[at]; down = {}; view = { x: 0, y: 0, z: 1 }; place();
     var mineNow = naming;
-    $("which").textContent = (at + 1) + " of " + kept.length + " \u00b7 " + dayName(naming.time) + " " + naming.time.slice(11, 16) + (naming.note ? " \u00b7 " + naming.note : "");
+    $("which").textContent = (at + 1) + " of " + kept.length + " \u00b7 " + dayName(naming.time) + " " + naming.time.slice(11, 16) + (/^p-back-/.test(naming.id) ? " \u00b7 token taken back" : "") + (naming.note ? " \u00b7 " + naming.note : "");
     $("large").removeAttribute("src"); $("names").hidden = false; $("skip").disabled = kept.length < 2;
     var p = await box("readonly", function (s) { return s.get(mineNow.id); }).catch(function () { return null; });
     if (naming !== mineNow) return;
@@ -529,7 +527,7 @@
   $("skip").onclick = function () { if (checking) { checked(false); return; } at++; showPhoto(); };
   $("leave").onclick = function () { if (checking) {
     var must = checking.must; checked(false);
-    if (must) cancelCard(); else show("", "Cancelled \u00b7 " + cat, "No photo", "No token was counted.");
+    if (must) cancelCard(); else { show("", "Cancelled \u00b7 " + cat, "No photo", away ? "No token was removed." : "No token was counted."); if (ret) endReturn(); }
     if (cat) goHome(); return; } naming = null; $("names").hidden = true; $("large").removeAttribute("src"); state(); };
   $("who").onclick = function () { if (checking) { checked(true); return; } $("q").value = ""; search(); $("find").hidden = false; $("q").focus(); };
   function nameIt(p) {
@@ -566,7 +564,6 @@
     $("shot").hidden = !o;
   }
   $("shot").onclick = function () {
-    if (cat && away) { var shot = lastShot(cat); if (shot && ret === "scan") { endReturn(); dropShot(shot); } return; }
     // From the categories: first the camera, the next tap takes the photo
     if (atHome()) { if (about) { cat = about.cat; about.until = performance.now() + 30000; skip = { who: about.who, at: performance.now(), until: about.until }; state(); if (!$("start").hidden) start(); } return; }
     if (!about) { $("photo").click(); return; }
@@ -574,11 +571,13 @@
   };
   function takeIt(a) {
     if (a.byHand) {
-      token(); offerPhoto(null);
-      if (!takePhoto("", false, "", cat)) { show("bad", "", "Photo not saved", "This phone has no room for more photos. Wait until it is connected again."); beep(220); return; }
-      latest = null; hinted = true; show("new", "Give token" + (cat ? " \u00b7 " + cat : ""), "Photo saved", "The name is entered later.");
+      var back = !!(cat && away); if (!back) token();
+      offerPhoto(null);
+      if (!takePhoto("", false, "", cat, back)) { show("bad", "", "Photo not saved", "This phone has no room for more photos. Wait until it is connected again."); beep(220); return; }
+      latest = null; hinted = true; show(back ? "ret" : "new", (back ? "Token removed" : "Give token") + (cat ? " \u00b7 " + cat : ""), "Photo saved", "The name is entered later.");
+      if (back) endReturn();
       if (cat) {
-        var p = photos[photos.length - 1], shot = { id: p.id, time: p.time, cat: cat };
+        var p = photos[photos.length - 1], shot = { id: p.id, time: p.time, cat: cat, back: back };
         shots = shots.concat(shot).slice(-50); store("shots", shots);
         latest = { shot: shot, time: p.time }; offerUndo(true); goHome();
       }
@@ -595,7 +594,7 @@
     flash(); beep(saved ? 660 : 220); state(); sendPhotos();
   }
   $("photo").onclick = function () {
-    if (ret) return;
+    if (ret && !(cat && away && ret === "scan")) return;
     if (about && about.must) { $("shot").click(); return; }
     if (!video.videoWidth || !$("start").hidden) { show("bad", "", "Camera is not on", "Tap to start first."); return; }
     check({ note: "", byHand: true });
@@ -716,7 +715,14 @@
 
   // answer: "" = just scanned, else what was tapped for somebody who needs approval
   // good: the photo of a new card is taken
-  function record(code, answer, good) {
+  // Two categories are only for some people. The name of the category in the sheet says which
+  function misfit(p) {
+    var group = p[5] || p[3];
+    if (/\bNRI\b/i.test(cat) && !/\bNRI\b/.test(p[3] + "," + (p[5] || ""))) return "Not NRI: " + group;
+    if (/\bresidents?\b/i.test(cat) && (p[5] || /days$/.test(p[3]))) return "Not on RES RR ETC: " + group;
+    return "";
+  }
+  function record(code, answer, good, anyway) {
     var id = badgeId(code), c = cardOf(code);
     // The code may hold no name, so nobody can say whose card it is without a
     // photo. Nothing is saved or counted before there is one.
@@ -741,6 +747,12 @@
       offerUndo(latest && latest.who === who && Date.now() - latest.at < LATE_MS);
       if (cat && id) { $("last").textContent += "\nNo new token" + (categoryOf(who) ? ": it is in " + categoryOf(who) : ""); goHome(); }
       flash(); beep(440, 2); return;
+    }
+    var other = p && !answer && !anyway && cat && misfit(p);
+    if (other) {
+      latest = null; show("bad", "Another category?", name, info, other);
+      question("Give anyway", function () { ret = ""; skip = { who: who, at: performance.now() }; record(code, "", good, true); }, "Cancel");
+      flash(); beep(220, 2); return;
     }
     var why = p && p[5];
     if (why && !answer) {
@@ -837,13 +849,17 @@
     return steps / n > 0.06;
   }
   // A worn or folded badge: after 3 seconds without a result offer a photo
+  // The page of a category was opened for somebody: always a way without a badge
+  function offerCat() {
+    if (!cat || !$("shot").hidden || about || checking || !list.photos || !video.videoWidth || !$("start").hidden || (away ? ret !== "scan" || !list.photoBack : ret)) return;
+    offerPhoto({ text: away ? "No badge? Take a photo" : "Can't read it? Photo of the front" });
+  }
   function hint(seen, now) {
-    if (away) return;
+    if (cat) { if (about && now >= about.until) offerPhoto(null); offerCat(); return; }
     if (about) { if (now < about.until) return; offerPhoto(null); }
-    if (cat) busy = busy || now; // the page was opened for somebody: offer it in any case
-    else if (!seen) { busy = 0; hinted = false; return; }
+    if (!seen) { busy = 0; hinted = false; return; }
     busy = busy || now;
-    if (hinted || now - (cat ? Math.max(busy, openedAt) : busy) < 3000 || ret || !list.photos) return;
+    if (hinted || now - busy < 3000 || ret || !list.photos) return;
     hinted = true; offerPhoto({ text: "Can't read it? Photo of the front" });
   }
 
@@ -932,6 +948,7 @@
     try {
       audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume();
       await openCamera();
+      if (tally() && !cat) { stop(); state(); return; } // Back was faster than the camera
       if ($("big").textContent === "Paused") show("", "", "Ready", "Hold a badge in the square.");
       $("start").hidden = true; paused = false; active = performance.now(); loop(++session); sync(true);
       if (navigator.wakeLock) navigator.wakeLock.request("screen").then(function (w) { if ($("start").hidden) awake = w; else w.release(); }).catch(function () {});
