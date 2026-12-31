@@ -139,7 +139,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   // Shown on the first screen. Change it with every publication.
-  var PAGE = "2026-12-31 20:17", script = "";
+  var PAGE = "2026-12-31 20:25", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   var ready = /^[\w-]{20,}$/.test(dep);
@@ -329,7 +329,7 @@
     var was = box.hidden;
     box.hidden = !names.length || asking || !!cat || !key;
     $("back").hidden = !cat; if (names.length) $("ret").hidden = $("photo").hidden = true;
-    document.body.classList.toggle("tally", !!names.length); document.body.classList.toggle("asks", !!cat && !!retNo); fade();
+    document.body.classList.toggle("tally", !!names.length); document.body.classList.toggle("asks", !!cat && (ret === "ask" || ret === "busy")); fade();
     if (box.hidden) return;
     var redrawn = drawn !== looks;
     if (redrawn) {
@@ -795,6 +795,7 @@
   function question(yes, action, no, other) {
     $("yes").textContent = yes; $("no").textContent = no || "Cancel"; $("choice").hidden = false;
     ret = "ask"; retDone = action; retNo = other || null;
+    if (cat) { stop(); state(); } // the answer may take a while: no camera until the next person
   }
   async function giveBack(code) {
     var id = badgeId(code), p = id && byId[id], turn = ++retTurn;
@@ -819,7 +820,7 @@
     var last = lastFor(id);
     if (last) { flash(); beep(660); ask(dayOf(last), last.length <= 10); return; }
     async function look() {
-      ret = "busy"; show("ret", "Return token", name, info, "Looking up the last visit");
+      ret = "busy"; show("ret", "Return token", name, info, "Looking up the last visit"); state();
       try {
         // The list of now, from the names that are prepared: "look" reads every page, 15 seconds
         var got = (await call({ scans: [], list: true })).list;
@@ -833,7 +834,7 @@
         show("bad", "Nothing removed yet", name, info, "No connection. Please try again."); question("Try again", look);
       }
     }
-    flash(); beep(660); look();
+    flash(); beep(660); if (cat) stop(); look();
   }
   // Take one day away on this phone; the sheet follows with sendBacks
   function dropDay(id, day) {
@@ -923,7 +924,6 @@
       latest = null; show("bad", why + ": ask for approval", name, info, old ? when(old) : "No earlier visit recorded");
       var then = function (what) { return function () { ret = ""; skip = { who: who, at: performance.now() }; record(code, what); }; };
       question("Approved", then("Approved"), "No token", then("No token"));
-      if (cat) { stop(); state(); } // asking may take a while: no camera until the next person
       flash(); beep(220, 2); return;
     }
     var scan = "s-" + newId();
