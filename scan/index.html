@@ -40,6 +40,11 @@
   #home > div button { width: 19%; border: 0; background: none; font-size: 46px; font-weight: 300; line-height: 1; touch-action: manipulation; -webkit-user-select: none; user-select: none } #home > div button:active { background: rgba(0,0,0,.35) } #home > div button:disabled { opacity: .4 }
   #home > .sum button { background: none; font-size: 30px } #home > nav { position: absolute; right: 10px; top: calc(80px + env(safe-area-inset-top)); width: 250px; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 14px; background: #222; box-shadow: 0 6px 30px #000; font-size: 13px; color: #aaa; text-align: center } #home > nav button { color: #fff } #home > nav button, #past > button { flex: 1; min-height: 44px; border: 1px solid #777; border-radius: 12px; background: none; font-size: 15px }
   #past { position: fixed; z-index: 2 } #past > button { flex: 0 0 50px } #past div { border-bottom: 1px solid #333; padding: 10px 6px } #past p { display: flex; justify-content: space-between; font-size: 20px } #past small { display: block; color: #bbb; font-size: 15px; font-weight: 400 }
+  #home.some > :not(.sum) b { font-size: 60px } #home.few > :not(.sum) b { font-size: 96px } #home.few > :not(.sum) span { font-size: 22px }
+  #edit { position: fixed; inset: 0; z-index: 3; background: #111; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: calc(12px + env(safe-area-inset-top)) 14px calc(14px + env(safe-area-inset-bottom)) } #edit h2 { font-size: 22px } #edit small { color: #bbb; font-size: 15px; font-weight: 400 }
+  #edit button { flex: 0 0 auto; min-height: 52px; padding: 0 16px; border: 1px solid #777; border-radius: 12px; background: none; font-weight: 600 } #edit button.one { display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 0; text-align: left } #edit button.one small { color: #fff } #edit button.off { opacity: .55 } #edit button.save { background: #0b6b35; border: 0 } #edit button:disabled { opacity: .4 }
+  #edit input[type=text] { min-height: 52px; padding: 0 14px; border: 1px solid #777; border-radius: 12px; background: #222; font-size: 20px } #edit p { display: flex; flex-wrap: wrap; gap: 10px } #edit p button { width: 46px; min-height: 46px; padding: 0; border: 3px solid #111; border-radius: 23px } #edit p button.on { border-color: #fff }
+  #edit label { display: flex; align-items: center; justify-content: space-between; min-height: 48px; font-weight: 600 } #edit label input { width: 30px; height: 30px; accent-color: #43a047 } #edit .wrong { background: #8c1d1d; border-radius: 10px; padding: 10px 14px }
   #panel { padding: 16px 18px calc(16px + env(safe-area-inset-bottom)); background: #222; min-height: 250px }
   #panel.ok { background: #0b6b35 } #panel.again { background: #9a4d00 } #panel.new { background: #1c4f9c } #panel.bad { background: #8c1d1d } #panel.ret { background: #5b2a86 }
   /* With categories they fill the screen, and the result floats over them */
@@ -112,6 +117,7 @@
   <div><button id="leave">Close</button><button id="skip">Skip</button><button id="who">Name</button></div>
 </div>
 <div id="past" hidden></div>
+<div id="edit" hidden></div>
 <div id="find" hidden>
   <div><input id="q" type="search" placeholder="Part of the name" autocomplete="off" autocorrect="off"><button id="close" class="pill">Close</button></div>
   <ul id="hits"></ul>
@@ -121,7 +127,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   // Shown on the first screen. Change it with every publication.
-  var PAGE = "2026-12-31 19:41", script = "";
+  var PAGE = "2026-12-31 19:50", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   var ready = /^[\w-]{20,}$/.test(dep);
@@ -138,12 +144,14 @@
   ["queue", "list", "mine"].forEach(function (n) { try { localStorage.removeItem("scan." + n); } catch (e) { /* no storage */ } });
   function load(name, fallback) { name = MEM + name; try { return JSON.parse(localStorage.getItem(name)) || fallback; } catch (e) { return fallback; } }
   function store(name, value) { name = MEM + name; try { localStorage.setItem(name, JSON.stringify(value)); return true; } catch (e) { return false; } }
-  var queue = load("queue", []), list = load("list", { people: [], last: {} }), mine = load("mine", {}), undos = load("undos", []), photos = load("photos", []), backs = load("backs", []), sendingBack = false, sendingPhoto = false, waitSince = 0;
+  var queue = load("queue", []), list = load("list", { people: [], last: {} }), mine = load("mine", {}), undos = load("undos", []), photos = load("photos", []), backs = load("backs", []), taps = load("taps", []), sendingTaps = false, tapTimer = 0, sendingBack = false, sendingPhoto = false, waitSince = 0;
   var latest = null, skip = null, busy = 0, hinted = false, about = null, given = load("given", null), begin = load("begin", null) || null, asking = false, paused = false, recount = false, ret = "", retDone = null, retNo = null, retTurn = 0, retWho = "", reads = {}, byId = {}, listAt = 0, sending = false, problem = "", blind = "";
   // Categories (list.tally, from the sheet): cat = the one whose scan page is open,
   // away = opened with "-", cats = [distribution, { category: tokens }] from the sheet
   var cat = "", away = false, cats = load("cats", null), catOf = load("catOf", {}), shots = load("shots", []), drawn = "", askedAt = 0, fading = 0;
   var COLORS = ["#8e7557", "#97c86d", "#fac255", "#cfc482", "#ce5950", "#8e7557", "#7f9fd0", "#5fb3a8"];
+  // To choose from: these, and the ones of the counter app
+  var PALETTE = COLORS.filter(function (c, i) { return COLORS.indexOf(c) === i; }).concat("#e53935", "#d81b60", "#8e24aa", "#5e35b1", "#3949ab", "#1e88e5", "#00acc1", "#00897b", "#43a047", "#fb8c00", "#583300", "#546e7a");
   key = link.get("k") || load("key", "");
   function index() { byId = {}; list.people.forEach(function (p) { byId[p[0]] = p; }); }
   script = String(load("script", "")); versions();
@@ -225,8 +233,41 @@
   function inCat(name) {
     var from = startAt(stamp(new Date())), n = cats && cats[0] === distNow() ? cats[1][name] || 0 : 0;
     function mineIn(o) { return o.cat === name && (o.time || "") >= from; }
-    n += queue.filter(function (q) { return mineIn(q) && q.answer !== "No token" && badgeId(q.code); }).length + tokensOf(photos.filter(mineIn));
+    n += queue.filter(function (q) { return mineIn(q) && q.answer !== "No token" && badgeId(q.code); }).length + tokensOf(photos.filter(mineIn)) + tapped(taps.filter(mineIn));
     return Math.max(0, n - tokensOf(undos.filter(mineIn)) - backs.filter(function (b) { return b.cat === name && b.day === thisDay(); }).length);
+  }
+  function tapped(items) { return items.reduce(function (n, t) { return n + t.n; }, 0); }
+  // Every counter: [name, colour, 1 = scan or 0 = only count, 1 = archived]. An older script knows only the names
+  function counters() { return list.counters || (list.tally || []).map(function (n) { return [n, "", 1, 0]; }); }
+  function shown() { return tally() ? counters().filter(function (c) { return !c[3]; }) : []; }
+  function colorOf(c) { return c[1] || COLORS[Math.max(0, counters().indexOf(c)) % COLORS.length]; }
+  function setCounters(all) {
+    if (!all.length || JSON.stringify(all) === JSON.stringify(list.counters)) return;
+    list.counters = all; list.tally = shownNames(all); store("list", list);
+  }
+  function shownNames(all) { return all.filter(function (c) { return !c[3]; }).map(function (c) { return c[0]; }); }
+  // A counter without scanning: one more or one less at once. Quick taps go to the sheet together
+  function tapCount(name, n) {
+    if (asking || (n < 0 && !inCat(name))) return;
+    if (n > 0) token();
+    var now = stamp(new Date()), t = taps.filter(function (x) { return x.cat === name && !x.sent && startAt(x.time) === startAt(now) && dayOf(x.time) === dayOf(now); })[0];
+    if (t) t.n += n; else taps.push({ id: "t-" + newId(), time: now, cat: name, n: n });
+    taps = taps.filter(function (x) { return x.n || x.sent; });
+    if (!store("taps", taps)) problem = "Phone storage is full";
+    latest = null; offerUndo(false); state(); clearTimeout(tapTimer); tapTimer = setTimeout(function () { if (begin) sync(false); else sendTaps(); }, 1000);
+  }
+  async function sendTaps() {
+    if (sendingTaps || !taps.length || begin || !key || !ready) return; // first the start of the distribution
+    sendingTaps = true;
+    try {
+      while (taps.length) {
+        var batch = taps.slice(0, 50); batch.forEach(function (t) { t.sent = 1; }); store("taps", taps); // from now on it stays as it is
+        var d = await call({ taps: batch });
+        if (!d.tapped) break;
+        taps = taps.filter(function (t) { return d.tapped.indexOf(t.id) < 0; }); store("taps", taps); counted(d, sending); state();
+      }
+    } catch (e) { /* tried again every 10 seconds */ }
+    sendingTaps = false; state();
   }
   function categoryOf(who) {
     var m = catOf[who];
@@ -271,34 +312,88 @@
   }
   function el(tag, text, click) { var e = document.createElement(tag); if (text != null) e.textContent = text; if (click) e.onclick = click; return e; }
   function drawHome(total) {
-    var names = tally() ? list.tally : [], box = $("home");
+    var all = shown(), names = all.map(function (c) { return c[0]; }), box = $("home"), looks = JSON.stringify([all, all.map(colorOf), !!list.counters]);
     box.hidden = !names.length || asking || !!cat || !key;
     $("back").hidden = !cat; if (names.length) $("ret").hidden = $("photo").hidden = true;
     document.body.classList.toggle("tally", !!names.length); document.body.classList.toggle("asks", !!cat && !!retNo); fade();
     if (box.hidden) return;
-    if (drawn !== JSON.stringify(names)) {
-      drawn = JSON.stringify(names); box.textContent = "";
+    if (drawn !== looks) {
+      drawn = looks; box.textContent = ""; box.className = names.length < 3 ? "few" : names.length < 5 ? "some" : "";
       var sum = el("div"), label = el("span", "total"), menu = el("button", "\u2630", function () { nav.hidden = !nav.hidden; nav.lastChild.textContent = $("about").textContent; });
       var nav = el("nav"); nav.hidden = true; menu.setAttribute("aria-label", "Menu");
       box.onclick = function (e) { if (e.target !== menu) nav.hidden = true; };
       sum.className = "sum"; sum.style.background = "#f6869f"; label.append(el("b")); sum.append(el("small"), label, menu); box.append(sum);
       names.forEach(function (name, i) {
-        var row = el("div"), label = el("span", name), less = el("button", "−", function () { openCat(name, true); }), more = el("button", "+", function () { openCat(name, false); });
+        var row = el("div"), label = el("span", name), scan = all[i][2], less = el("button", "−", function () { if (scan) openCat(name, true); else tapCount(name, -1); }), more = el("button", "+", function () { if (scan) openCat(name, false); else tapCount(name, 1); });
         less.setAttribute("aria-label", "Remove a token, " + name); more.setAttribute("aria-label", "Give a token, " + name);
-        label.append(el("b")); row.style.background = COLORS[i % COLORS.length]; row.append(less, label, more); box.append(row);
+        label.append(el("b")); row.style.background = colorOf(all[i]); row.append(less, label, more); box.append(row);
       });
-      nav.append(el("button", "History", showPast), el("button", "New distribution", function () { $("zero").onclick(); }), el("button", "", function () { $("toname").onclick(); }), el("div")); box.append(nav);
+      nav.append(el("button", "History", showPast), el("button", "New distribution", function () { $("zero").onclick(); }), el("button", "Counters", showCounters), el("button", "", function () { $("toname").onclick(); }), el("div")); box.append(nav);
+      nav.children[2].hidden = !list.counters;
     }
     box.querySelectorAll("b").forEach(function (b, i) { b.textContent = i ? inCat(names[i - 1]) : total; });
     box.querySelectorAll("#home > div > button:first-child").forEach(function (b, i) { b.disabled = !inCat(names[i]); });
-    var last = box.querySelectorAll("nav button")[2]; last.hidden = !kept.length || !list.todo; last.textContent = "Photos to name: " + kept.length;
+    var last = box.querySelectorAll("nav button")[3]; last.hidden = !kept.length || !list.todo; last.textContent = "Photos to name: " + kept.length;
     var note = box.querySelector("small"), n = waiting();
     note.textContent = blind || problem || (n ? n + " to send" : last.hidden ? "" : kept.length + (kept.length > 1 ? " photos" : " photo") + " to name");
     note.className = blind || problem || (n && Date.now() - waitSince > 4000) ? "warn" : "";
   }
+  // ---- Counters: a new one, another name or colour, with or without scanning, archived.
+  // It is changed in the sheet, for all phones, so only with a connection.
+  function showCounters() {
+    var box = $("edit"), rows = [false, true]; box.textContent = "";
+    box.append(el("button", "Close", function () { box.hidden = true; }), el("h2", "Counters"), el("small", "Tap a counter to change it. It changes on all phones."));
+    rows.forEach(function (off) {
+      var some = counters().filter(function (c) { return !!c[3] === off; });
+      if (off && some.length) box.append(el("h2", "Archived"));
+      some.forEach(function (c) {
+        var b = el("button", c[0], function () { editCounter(c); }); b.className = "one" + (off ? " off" : ""); b.style.background = colorOf(c);
+        b.append(el("small", c[2] ? "scan" : "only count")); box.append(b);
+      });
+      if (!off) box.append(el("button", "+ New counter", function () { editCounter(null); }));
+    });
+    box.hidden = false; box.scrollTop = 0;
+  }
+  function ruleOf(name) { return /\bNRI\b/i.test(name) ? "nri" : /\bresidents?\b/i.test(name) ? "res" : ""; }
+  function editCounter(c) {
+    var box = $("edit"), used = counters().map(colorOf), color = c ? colorOf(c) : PALETTE.filter(function (x) { return used.indexOf(x) < 0; })[0] || PALETTE[0];
+    var name = el("input"), dots = el("p"), scan = el("input"), row = el("label", "Scan the badge"), about = el("small"), wrong = el("div"), buttons = [];
+    box.textContent = ""; name.type = "text"; name.maxLength = 40; name.placeholder = "Name"; name.autocomplete = "off"; name.setAttribute("autocapitalize", "none"); name.setAttribute("aria-label", "Name"); name.value = c ? c[0] : "";
+    scan.type = "checkbox"; scan.checked = c ? !!c[2] : true; row.append(scan); wrong.className = "wrong"; wrong.hidden = true; wrong.setAttribute("role", "alert");
+    function tell() {
+      wrong.hidden = true;
+      var rule = ruleOf(name.value);
+      about.textContent = !scan.checked ? "+ and \u2212 only count, without the camera. Nobody gets an x in the sheet."
+        : "+ opens the camera, and the person gets the x. " + (rule === "nri" ? "Only for NRI people, because of NRI in the name." : rule ? "Only for people on RES RR ETC, because of residents in the name." : "For everybody.");
+    }
+    function paint() { [].forEach.call(dots.children, function (b) { b.className = b.value === color ? "on" : ""; }); }
+    (PALETTE.indexOf(color) < 0 ? [color].concat(PALETTE) : PALETTE).forEach(function (x) { var b = el("button", "", function () { color = x; paint(); }); b.value = x; b.style.background = x; b.setAttribute("aria-label", "Colour " + x); dots.append(b); });
+    async function save(off) {
+      var old = c ? c[0] : "", now = name.value.replace(/\s+/g, " ").trim(), text = "";
+      buttons.forEach(function (b) { b.disabled = true; }); wrong.hidden = true; buttons[0].textContent = "Saving";
+      try {
+        var d = await call({ counter: { old: old, name: now, color: color, scan: scan.checked, off: off } });
+        text = d.counter; if (d.counters) setCounters(d.counters);
+        if (!text && old && old !== now) { // what is not sent yet goes with it
+          [queue, taps, photos, undos, backs, shots, Object.keys(catOf).map(function (w) { return catOf[w]; })].forEach(function (items) { items.forEach(function (o) { if (o.cat === old) o.cat = now; }); });
+          store("queue", queue); store("taps", taps); store("photos", photos); store("undos", undos); store("backs", backs); store("shots", shots); store("catOf", catOf);
+          Object.keys(list.catOf || {}).forEach(function (w) { if (list.catOf[w] === old) list.catOf[w] = now; }); store("list", list);
+        }
+        if (!text) { counted(d, true); state(); showCounters(); return; }
+      } catch (e) { text = "No connection. Please try again."; }
+      buttons.forEach(function (b) { b.disabled = false; }); buttons[0].textContent = "Save"; wrong.textContent = text; wrong.hidden = false;
+    }
+    name.oninput = scan.onchange = tell; tell(); paint();
+    buttons = [el("button", "Save", function () { save(!!(c && c[3])); }), el("button", "Cancel", showCounters)]; buttons[0].className = "save";
+    if (c) buttons.push(el("button", c[3] ? "Show it again" : "Archive", function () {
+      if (c[3] || confirm("Archive " + c[0] + "? It goes away from all phones. Its numbers stay in the sheet and in the history, and you can bring it back.")) save(!c[3]);
+    }));
+    box.append(el("h2", c ? "Change counter" : "New counter"), name, dots, row, about, wrong, buttons[0], buttons[1]); if (buttons[2]) box.append(buttons[2]);
+    box.scrollTop = 0; if (!c) name.focus();
+  }
   // Every distribution, the newest first; the one going on with what is not sent yet
   function showPast() {
-    var box = $("past"), names = list.tally, now = distNow(), days = {}; box.textContent = "";
+    var box = $("past"), names = counters().map(function (c) { return c[0]; }), now = distNow(), days = {}; box.textContent = "";
     var rows = [[now, totalNow(), names.map(inCat)]].concat((list.past || []).filter(function (r) { return r[0] !== now; }));
     rows.forEach(function (r) { var d = r[0].slice(0, 10); days[d] = (days[d] || 0) + 1; });
     box.append(el("button", "Close", function () { box.hidden = true; }));
@@ -322,10 +417,10 @@
   function totalNow() {
     var today = thisDay(), from = begin ? begin.at : "", here = queue.filter(function (q) { return q.answer !== "No token" && badgeId(q.code) && q.time >= from; }).length +
       tokensOf(photos.filter(function (p) { return p.time >= from; })) - tokensOf(undos.filter(function (u) { return !u.time || u.time >= from; })) -
-      (tally() ? backs.filter(function (b) { return b.day === today; }).length : 0);
+      (tally() ? backs.filter(function (b) { return b.day === today; }).length : 0) + tapped(taps.filter(function (t) { return t.time >= from; }));
     return Math.max(0, (given && given[0] === today ? given[1] : 0) + here);
   }
-  function waiting() { return queue.length + undos.length + photos.length + backs.length + names.length + (begin ? 1 : 0); }
+  function waiting() { return queue.length + undos.length + photos.length + backs.length + taps.length + names.length + (begin ? 1 : 0); }
   function state() {
     var n = waiting();
     $("state").textContent = blind || problem || (listAt ? "Connected" : "Connecting"); $("state").className = "pill" + (blind || problem ? " warn" : "");
@@ -377,6 +472,7 @@
   function counted(d, other) {
     if (d.version && d.version !== script) { script = String(d.version).slice(0, 16); store("script", script); versions(); }
     if (begin && d.started === begin.at) { begin = null; store("begin", begin); }
+    if (d.counters && tally()) setCounters(d.counters);
     if (d.starts) { list.starts = d.starts; store("list", list); }
     if (d.cats && !begin) { cats = d.cats; store("cats", cats); }
     if (d.tokens && !begin) { given = d.tokens; store("given", given); }
@@ -837,9 +933,9 @@
       }
     }
     clearTimeout(timer); sending = false; state();
-    if (again) sync(false); else { sendBacks(); sendPhotos(); }
+    if (again) sync(false); else { sendBacks(); sendPhotos(); sendTaps(); }
   }
-  setInterval(function () { state(); sendPhotos(); sendBacks(); sendNames(); var stale = Date.now() - listAt > REFRESH_MS; if (queue.length || undos.length || stale || recount || begin || (atHome() && !document.hidden && performance.now() - active < 600000 && Date.now() - askedAt > 20000)) { askedAt = Date.now(); if (!sending) recount = false; sync(stale); } }, 10000);
+  setInterval(function () { state(); sendTaps(); sendPhotos(); sendBacks(); sendNames(); var stale = Date.now() - listAt > REFRESH_MS; if (queue.length || undos.length || stale || recount || begin || (atHome() && !document.hidden && performance.now() - active < 600000 && Date.now() - askedAt > 20000)) { askedAt = Date.now(); if (!sending) recount = false; sync(stale); } }, 10000);
   addEventListener("online", function () { sendPhotos(); sync(true); });
 
   ZXingWASM.prepareZXingModule({
@@ -965,7 +1061,7 @@
   }
   $("torch").onclick = function () { light = !light; track.applyConstraints({ advanced: [{ torch: light }] }).catch(function () { $("torch").hidden = true; }); };
   // iOS stops the camera when the phone locks or the app changes
-  document.addEventListener("visibilitychange", function () { if (document.hidden) { stop(); if (cat && !retNo) $("back").onclick(); state(); } });
+  document.addEventListener("visibilitychange", function () { if (document.hidden) { sendTaps(); stop(); if (cat && !retNo) $("back").onclick(); state(); } });
 
   function plain(s) { return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
   function search() {
