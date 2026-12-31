@@ -91,6 +91,8 @@
   #code { min-height: 56px; padding: 0 14px; border: 1px solid #777; border-radius: 12px; background: #222; font-size: 24px; text-transform: uppercase }
   #enter button { min-height: 56px; border: 0; border-radius: 12px; background: #0b6b35; font-weight: 600 }
   #shot { width: 100%; background: #fff; color: #1c4f9c } #yes { flex: 1 } #choice #yes { background: #fff; color: #5b2a86 } #panel.bad #choice #yes { color: #8c1d1d } #panel.again #choice #yes { color: #9a4d00 } #choice button { flex: 1 }
+  #newer { display: flex; align-items: center; gap: 10px; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); background: #1c4f9c } #newer span { flex: 1; line-height: 1.2 }
+  #newer button { min-height: 48px; padding: 0 14px; border: 1px solid #fff; border-radius: 12px; background: none; font-weight: 600 } #newer button + button { background: #fff; color: #1c4f9c }
   [hidden] { display: none !important }
   /* Until it is known whether there are counters: neither the first screen nor the counters */
   body.loading > #cam > *, body.loading > #count, body.loading > #panel { visibility: hidden }
@@ -115,6 +117,7 @@
     <button id="back" class="pill" hidden>Back</button>
   </div>
 </div>
+<div id="newer" role="status" hidden><span>A new version is available. Update now?</span><button>Later</button><button>Update</button></div>
 <div id="count" role="status">Loading the names</div>
 <div id="panel" aria-live="assertive">
   <button id="shut" aria-label="Close" hidden>✕</button>
@@ -145,7 +148,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   // Shown on the first screen. Change it with every publication.
-  var PAGE = "2026-12-31 22:03", script = "";
+  var PAGE = "2026-12-31 22:07", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   var ready = /^[\w-]{20,}$/.test(dep);
@@ -168,7 +171,7 @@
     if (link.get("n") !== name) { link.set("n", name); history.replaceState(null, "", location.pathname + location.search + "#" + link.toString().replace(/\+/g, "%20")); }
   }
   iconName(load("icon", "") || link.get("n"));
-  var queue = load("queue", []), list = load("list", { people: [], last: {} }), mine = load("mine", {}), undos = load("undos", []), photos = load("photos", []), backs = load("backs", []), taps = load("taps", []), sendingTaps = false, tapTimer = 0, menuGuard = null, showNumbers = function () {}, cards = load("cards", 0), most = load("most", [8, 8]), pageNo = 0, sendingBack = false, sendingPhoto = false, waitSince = 0;
+  var queue = load("queue", []), list = load("list", { people: [], last: {} }), mine = load("mine", {}), undos = load("undos", []), photos = load("photos", []), backs = load("backs", []), taps = load("taps", []), sendingTaps = false, tapTimer = 0, menuGuard = null, newer = false, newerAt = 0, showNumbers = function () {}, cards = load("cards", 0), most = load("most", [8, 8]), pageNo = 0, sendingBack = false, sendingPhoto = false, waitSince = 0;
   var latest = null, skip = null, busy = 0, hinted = false, about = null, given = load("given", null), begin = load("begin", null) || null, asking = false, paused = false, recount = false, ret = "", retDone = null, retNo = null, retTurn = 0, retWho = "", reads = {}, byId = {}, listAt = 0, sending = false, problem = "", blind = "";
   // Categories (list.tally, from the sheet): cat = the one whose scan page is open,
   // away = opened with "-", cats = [distribution, { category: tokens }] from the sheet
@@ -348,11 +351,23 @@
       note.textContent = "This is the latest version. " + $("about").textContent;
     } catch (e) { note.textContent = "No connection. Please try again."; }
   }
+  // When the page is opened, and when somebody comes back to it after a while: is there a newer
+  // one? It only asks, and only on the counters
+  async function lookNewer() {
+    if (Date.now() - newerAt < 600000 || !navigator.onLine) return;
+    newerAt = Date.now();
+    try {
+      var r = await fetch(location.pathname, { cache: "reload" }), found = /PAGE = "([^"]+)"/.exec(await r.text());
+      if (r.ok && found && found[1] > PAGE) { newer = true; state(); }
+    } catch (e) { newerAt = 0; }
+  }
+  $("newer").children[1].onclick = function () { newer = false; state(); };
+  $("newer").children[2].onclick = function () { location.reload(); };
   function mark() { [].forEach.call($("home").querySelectorAll("footer button"), function (b, i) { b.className = i === pageNo ? "on" : ""; }); }
   function drawHome(total) {
     var all = shown(), names = all.map(function (c) { return c[0]; }), box = $("home"), looks = JSON.stringify([all, all.map(colorOf), !!list.counters, cards, most]);
     var was = box.hidden;
-    box.hidden = !names.length || asking || !!cat || !key;
+    box.hidden = !names.length || asking || !!cat || !key; $("newer").hidden = !newer || box.hidden;
     $("back").hidden = !cat; if (names.length) $("ret").hidden = $("photo").hidden = true;
     document.body.classList.toggle("tally", !!names.length); document.body.classList.toggle("asks", !!cat && ret === "ask"); fade();
     if (box.hidden) return;
@@ -1192,7 +1207,7 @@
   }
   $("torch").onclick = function () { light = !light; track.applyConstraints({ advanced: [{ torch: light }] }).catch(function () { $("torch").hidden = true; }); };
   // iOS stops the camera when the phone locks or the app changes
-  document.addEventListener("visibilitychange", function () { if (document.hidden) { sendTaps(); stop(); if (cat && !retNo) $("back").onclick(); state(); } });
+  document.addEventListener("visibilitychange", function () { if (document.hidden) { sendTaps(); stop(); if (cat && !retNo) $("back").onclick(); state(); } else if (ready) lookNewer(); });
 
   function plain(s) { return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
   function search() {
@@ -1230,7 +1245,7 @@
     store("key", key); $("code").value = ""; $("enter").hidden = true;
   };
 
-  if (ready) { $("start").onclick = start; state(); if (key) sync(true); else ask(); }
+  if (ready) { $("start").onclick = start; state(); lookNewer(); if (key) sync(true); else ask(); }
   else { document.body.className = ""; $("start").textContent = "Open this page with your link."; $("state").textContent = "Not connected"; $("search").hidden = true; }
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function () {});
 })();
