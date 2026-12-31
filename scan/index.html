@@ -139,7 +139,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   // Shown on the first screen. Change it with every publication.
-  var PAGE = "2026-12-31 20:48", script = "";
+  var PAGE = "2026-12-31 20:57", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   var ready = /^[\w-]{20,}$/.test(dep);
@@ -330,7 +330,7 @@
     var was = box.hidden;
     box.hidden = !names.length || asking || !!cat || !key;
     $("back").hidden = !cat; if (names.length) $("ret").hidden = $("photo").hidden = true;
-    document.body.classList.toggle("tally", !!names.length); document.body.classList.toggle("asks", !!cat && (ret === "ask" || ret === "busy")); fade();
+    document.body.classList.toggle("tally", !!names.length); document.body.classList.toggle("asks", !!cat && ret === "ask"); fade();
     if (box.hidden) return;
     var redrawn = drawn !== looks;
     if (redrawn) {
@@ -817,7 +817,9 @@
     retWho = id;
     function ask(day, byHand) {
       var own = away ? categoryOf(id) : "";
-      if (away && day !== thisDay()) { endReturn(id); show("", "Nothing removed", name, info, "No token today.\n" + when(day)); mustRead(); return; }
+      if (away && day !== thisDay()) { endReturn(id); show("", "Nothing removed", name, info, "No token today.\n" + (day ? when(day) : "No visit recorded.")); mustRead();
+        sync(true); // given on another phone a moment ago? Then the next try knows it
+        return; }
       show("ret", "Return token" + (own ? " \u00b7 " + own : ""), name, info, away ? (own === cat || !own ? "Remove the token of today?" : "This token was counted under " + own + ". Remove it there?") : "Remove the visit of " + dayName(day) + "?");
       question("Yes, remove", function () {
         endReturn(id);
@@ -831,23 +833,23 @@
     }
     // The phone knows nearly every last visit; with a time it comes from a scan
     var last = lastFor(id);
-    if (last) { flash(); beep(660); ask(dayOf(last), last.length <= 10); return; }
+    if (last || away) { flash(); beep(660); ask(dayOf(last), last.length <= 10); return; } // "\u2212" is only for the tokens of today: no need to ask the sheet
     async function look() {
-      ret = "busy"; show("ret", "Return token", name, info, "Looking up the last visit"); state();
+      ret = "busy"; show("ret", "Return token", name, info, "Looking up the last visit");
       try {
         // The list of now, from the names that are prepared: "look" reads every page, 15 seconds
         var got = (await call({ scans: [], list: true })).list;
         if (turn !== retTurn) return;
         if (!got) throw new Error("no list");
         var at = got.last[id] || "", day = dayOf(at);
-        if (!day) { endReturn(id); show("", "Return token", name, info, "No visit recorded. Nothing to remove."); if (cat) mustRead(); return; }
+        if (!day) { endReturn(id); show("", "Return token", name, info, "No visit recorded. Nothing to remove."); return; }
         ask(day, at.length <= 10);
       } catch (e) {
         if (turn !== retTurn) return;
         show("bad", "Nothing removed yet", name, info, "No connection. Please try again."); question("Try again", look);
       }
     }
-    flash(); beep(660); if (cat) stop(); look();
+    flash(); beep(660); look();
   }
   // Take one day away on this phone; the sheet follows with sendBacks
   function dropDay(id, day) {
