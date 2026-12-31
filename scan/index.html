@@ -90,9 +90,12 @@
   #enter button { min-height: 56px; border: 0; border-radius: 12px; background: #0b6b35; font-weight: 600 }
   #shot { width: 100%; background: #fff; color: #1c4f9c } #yes { flex: 1 } #choice #yes { background: #fff; color: #5b2a86 } #panel.bad #choice #yes { color: #8c1d1d } #panel.again #choice #yes { color: #9a4d00 } #choice button { flex: 1 }
   [hidden] { display: none !important }
+  /* Until it is known whether there are counters: neither the first screen nor the counters */
+  body.loading > #cam > *, body.loading > #count, body.loading > #panel { visibility: hidden }
+  body.loading::before { content: "Loading"; position: fixed; inset: 0; display: grid; place-items: center; background: #111; color: #bbb; font-size: 20px; z-index: 1 }
 </style>
 </head>
-<body>
+<body class="loading">
 <div id="cam">
   <video id="v" class="dim" playsinline muted autoplay></video>
   <div id="frame"></div>
@@ -140,7 +143,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   // Shown on the first screen. Change it with every publication.
-  var PAGE = "2026-12-31 21:39", script = "";
+  var PAGE = "2026-12-31 21:45", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   var ready = /^[\w-]{20,}$/.test(dep);
@@ -526,6 +529,8 @@
       (n ? "Don't close yet: " + n + " to send" : listAt ? "All sent" : (list.people || []).length ? "Updating the names, you can scan" : "Loading the names, please wait");
     if (ready && !$("start").hidden) firstScreen(total); else asking = false;
     drawHome(total);
+    // The first time there is no list on the phone yet. Without a connection the first screen comes up
+    document.body.classList.toggle("loading", ready && !!key && !listAt && !(list.people || []).length && !problem && !blind);
     $("count").className = n && Date.now() - waitSince > 4000 ? "warn" : "";
   }
   // A new distribution: the count starts again, also in the sheet
@@ -1187,7 +1192,7 @@
   $("close").onclick = function () { $("find").hidden = true; };
   $("q").oninput = search;
 
-  function ask(message) { $("askmsg").textContent = message || ""; $("find").hidden = true; $("enter").hidden = false; }
+  function ask(message) { document.body.classList.remove("loading"); $("askmsg").textContent = message || ""; $("find").hidden = true; $("enter").hidden = false; }
   $("enter").onsubmit = async function (e) {
     e.preventDefault();
     var typed = $("code").value.toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -1200,7 +1205,7 @@
   };
 
   if (ready) { $("start").onclick = start; state(); if (key) sync(true); else ask(); }
-  else { $("start").textContent = "Open this page with your link."; $("state").textContent = "Not connected"; $("search").hidden = true; }
+  else { document.body.className = ""; $("start").textContent = "Open this page with your link."; $("state").textContent = "Not connected"; $("search").hidden = true; }
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function () {});
 })();
 </script>
