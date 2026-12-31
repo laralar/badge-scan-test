@@ -140,7 +140,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   // Shown on the first screen. Change it with every publication.
-  var PAGE = "2026-12-31 21:25", script = "";
+  var PAGE = "2026-12-31 21:39", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   var ready = /^[\w-]{20,}$/.test(dep);
@@ -157,7 +157,7 @@
   ["queue", "list", "mine"].forEach(function (n) { try { localStorage.removeItem("scan." + n); } catch (e) { /* no storage */ } });
   function load(name, fallback) { name = MEM + name; try { return JSON.parse(localStorage.getItem(name)) || fallback; } catch (e) { return fallback; } }
   function store(name, value) { name = MEM + name; try { localStorage.setItem(name, JSON.stringify(value)); return true; } catch (e) { return false; } }
-  var queue = load("queue", []), list = load("list", { people: [], last: {} }), mine = load("mine", {}), undos = load("undos", []), photos = load("photos", []), backs = load("backs", []), taps = load("taps", []), sendingTaps = false, tapTimer = 0, cards = load("cards", 0), most = load("most", [6, 8]), pageNo = 0, sendingBack = false, sendingPhoto = false, waitSince = 0;
+  var queue = load("queue", []), list = load("list", { people: [], last: {} }), mine = load("mine", {}), undos = load("undos", []), photos = load("photos", []), backs = load("backs", []), taps = load("taps", []), sendingTaps = false, tapTimer = 0, menuGuard = null, cards = load("cards", 0), most = load("most", [8, 8]), pageNo = 0, sendingBack = false, sendingPhoto = false, waitSince = 0;
   var latest = null, skip = null, busy = 0, hinted = false, about = null, given = load("given", null), begin = load("begin", null) || null, asking = false, paused = false, recount = false, ret = "", retDone = null, retNo = null, retTurn = 0, retWho = "", reads = {}, byId = {}, listAt = 0, sending = false, problem = "", blind = "";
   // Categories (list.tally, from the sheet): cat = the one whose scan page is open,
   // away = opened with "-", cats = [distribution, { category: tokens }] from the sheet
@@ -351,6 +351,12 @@
       var sum = el("div"), label = el("span", "total"), menu = el("button", "\u2630", function () { nav.hidden = !nav.hidden; nav.lastChild.textContent = $("about").textContent; });
       var nav = el("nav"); nav.hidden = true; menu.setAttribute("aria-label", "Menu");
       box.onclick = function (e) { if (e.target !== menu) nav.hidden = true; };
+      // With the menu open a tap beside it only closes the menu: no camera, nothing counted
+      if (!menuGuard) document.addEventListener("click", menuGuard = function (e) {
+        var open = box.querySelector("nav");
+        if (!open || open.hidden || open.contains(e.target)) return;
+        e.stopPropagation(); e.preventDefault(); open.hidden = true;
+      }, true);
       sum.className = "sum"; sum.style.background = "#f6869f"; label.append(el("b")); sum.append(el("small"), label, menu); box.append(sum);
       var pages = el("section"), dots = el("footer"), count = Math.ceil(names.length / most[cards]), of = []; // the most on a page; shared evenly: 7 lines are 4 and 3
       for (var k = 0; k < count; k++) (function (k) {
