@@ -34,18 +34,26 @@
   #count { padding: 8px 18px; background: #000; font-weight: 600; font-variant-numeric: tabular-nums } #count.warn { background: #9a4d00 }
   #flash { z-index: 2 }
   #home, #past { position: absolute; inset: 0; background: #111; display: flex; flex-direction: column; gap: 6px; overflow: auto; padding: calc(8px + env(safe-area-inset-top)) 10px 8px; font-weight: 600; font-variant-numeric: tabular-nums; z-index: 1 }
-  #home > div { display: flex; flex: 1 0 58px; align-items: stretch; border-radius: 14px; color: #fff; overflow: hidden }
+  #home > .sum, #home article > div { display: flex; flex: 1 0 58px; align-items: stretch; border-radius: 14px; color: #fff; overflow: hidden }
   #home > .sum { flex: 0 0 70px } #home small { width: 19%; padding: 4px; align-self: center; text-align: center; font-size: 12px; line-height: 1.15 } #home small.warn { background: #9a4d00; color: #fff; border-radius: 8px } #home b { font-size: 38px; font-weight: 500; line-height: 1.1 }
   #home span { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; line-height: 1.1; white-space: nowrap; font-size: 17px }
-  #home > div button { width: 19%; border: 0; background: none; font-size: 46px; font-weight: 300; line-height: 1; touch-action: manipulation; -webkit-user-select: none; user-select: none } #home > div button:active { background: rgba(0,0,0,.35) } #home > div button:disabled { opacity: .4 }
+  #home div button { width: 19%; border: 0; background: none; font-size: 46px; font-weight: 300; line-height: 1; touch-action: manipulation; -webkit-user-select: none; user-select: none } #home div button:active { background: rgba(0,0,0,.35) } #home div button:disabled { opacity: .4 }
   #home > .sum button { background: none; font-size: 30px } #home > nav { position: absolute; right: 10px; top: calc(80px + env(safe-area-inset-top)); width: 250px; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 14px; background: #222; box-shadow: 0 6px 30px #000; font-size: 13px; color: #aaa; text-align: center } #home > nav button { color: #fff } #home > nav button, #past > button { flex: 1; min-height: 44px; border: 1px solid #777; border-radius: 12px; background: none; font-size: 15px }
   #past { position: fixed; z-index: 2 } #past > button { flex: 0 0 50px } #past div { border-bottom: 1px solid #333; padding: 10px 6px } #past p { display: flex; justify-content: space-between; font-size: 20px } #past small { display: block; color: #bbb; font-size: 15px; font-weight: 400 }
-  #home.some > :not(.sum) b { font-size: 60px } #home.few > :not(.sum) b { font-size: 96px } #home.few > :not(.sum) span { font-size: 22px }
+  #home nav p { display: flex; gap: 6px } #home nav p button { flex: 1; min-height: 44px; border: 1px solid #777; border-radius: 12px; background: none; color: #fff; font-size: 15px } #home nav p button.on { background: #fff; color: #111; border-color: #fff }
+  /* A long press selects nothing, a double tap does not zoom */
+  #home, #home * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation }
+  /* More counters than fit on a screen: slide to the next page */
+  #home > section { flex: 1; min-height: 0; display: flex; gap: 10px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain } #home > section::-webkit-scrollbar { display: none }
+  #home article { flex: 0 0 100%; min-width: 0; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; scroll-snap-align: start; scroll-snap-stop: always }
+  #home > footer { flex: 0 0 26px; display: flex; justify-content: center } #home > footer button { width: 34px; border: 0; padding: 0; background: none; font-size: 26px; line-height: 1; color: #666 } #home > footer button.on { color: #fff }
+  #home .some b { font-size: 60px } #home .few b { font-size: 96px } #home .few span { font-size: 22px }
   /* Cards: two beside each other, + and - below the number; the last of an odd number is wide */
-  #home.cards { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 70px; grid-auto-rows: minmax(130px, 1fr) } #home.cards > .sum, #home.cards > .wide { grid-column: 1 / -1 }
-  #home.cards > div:not(.sum) { display: grid; grid-template: "n n" 1fr "l m" 38% / 1fr 1fr; min-width: 0 } #home.cards > :not(.sum) span { grid-area: n; white-space: normal; padding: 6px 8px 0 } #home.cards > :not(.sum) button { width: auto; background: rgba(0,0,0,.14) } #home.cards > :not(.sum) button + span + button { border-left: 2px solid rgba(255,255,255,.35) }
+  #home .cards { display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: minmax(118px, 1fr) } #home .cards > .wide { grid-column: 1 / -1 }
+  #home .cards > div { display: grid; grid-template: "n n" 1fr "l m" 38% / 1fr 1fr; min-width: 0 } #home .cards span { grid-area: n; white-space: normal; padding: 6px 8px 0 } #home .cards button { width: auto; background: rgba(0,0,0,.14) } #home .cards button + span + button { border-left: 2px solid rgba(255,255,255,.35) }
   #edit { position: fixed; inset: 0; z-index: 3; background: #111; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: calc(12px + env(safe-area-inset-top)) 14px calc(14px + env(safe-area-inset-bottom)) } #edit h2 { font-size: 22px } #edit small { color: #bbb; font-size: 15px; font-weight: 400 }
   #edit button { flex: 0 0 auto; min-height: 52px; padding: 0 16px; border: 1px solid #777; border-radius: 12px; background: none; font-weight: 600 } #edit button.one { display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 0; text-align: left } #edit button.one small { color: #fff } #edit button.off { opacity: .55 } #edit button.save { background: #0b6b35; border: 0 } #edit button:disabled { opacity: .4 }
+  #edit .move { display: flex; border-radius: 12px; position: relative; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none } #edit .move .one { flex: 1; min-width: 0 } #edit .grip { width: 60px; border: 0; padding: 0; font-size: 28px; touch-action: none } #edit .held { z-index: 1; box-shadow: 0 6px 24px #000; filter: brightness(1.12) } #edit section { display: flex; flex-direction: column; gap: 10px }
   #edit input[type=text] { min-height: 52px; padding: 0 14px; border: 1px solid #777; border-radius: 12px; background: #222; font-size: 20px } #edit p { display: flex; flex-wrap: wrap; gap: 10px } #edit p button { width: 46px; min-height: 46px; padding: 0; border: 3px solid #111; border-radius: 23px } #edit p button.on { border-color: #fff }
   #edit label { display: flex; align-items: center; justify-content: space-between; min-height: 48px; font-weight: 600 } #edit label input { width: 30px; height: 30px; accent-color: #43a047 } #edit .wrong { background: #8c1d1d; border-radius: 10px; padding: 10px 14px }
   #panel { padding: 16px 18px calc(16px + env(safe-area-inset-bottom)); background: #222; min-height: 250px }
@@ -130,7 +138,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   // Shown on the first screen. Change it with every publication.
-  var PAGE = "2026-12-31 19:54", script = "";
+  var PAGE = "2026-12-31 20:06", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   var ready = /^[\w-]{20,}$/.test(dep);
@@ -147,14 +155,14 @@
   ["queue", "list", "mine"].forEach(function (n) { try { localStorage.removeItem("scan." + n); } catch (e) { /* no storage */ } });
   function load(name, fallback) { name = MEM + name; try { return JSON.parse(localStorage.getItem(name)) || fallback; } catch (e) { return fallback; } }
   function store(name, value) { name = MEM + name; try { localStorage.setItem(name, JSON.stringify(value)); return true; } catch (e) { return false; } }
-  var queue = load("queue", []), list = load("list", { people: [], last: {} }), mine = load("mine", {}), undos = load("undos", []), photos = load("photos", []), backs = load("backs", []), taps = load("taps", []), sendingTaps = false, tapTimer = 0, cards = load("cards", 0), sendingBack = false, sendingPhoto = false, waitSince = 0;
+  var queue = load("queue", []), list = load("list", { people: [], last: {} }), mine = load("mine", {}), undos = load("undos", []), photos = load("photos", []), backs = load("backs", []), taps = load("taps", []), sendingTaps = false, tapTimer = 0, cards = load("cards", 0), most = load("most", [6, 8]), pageNo = 0, sendingBack = false, sendingPhoto = false, waitSince = 0;
   var latest = null, skip = null, busy = 0, hinted = false, about = null, given = load("given", null), begin = load("begin", null) || null, asking = false, paused = false, recount = false, ret = "", retDone = null, retNo = null, retTurn = 0, retWho = "", reads = {}, byId = {}, listAt = 0, sending = false, problem = "", blind = "";
   // Categories (list.tally, from the sheet): cat = the one whose scan page is open,
   // away = opened with "-", cats = [distribution, { category: tokens }] from the sheet
   var cat = "", away = false, cats = load("cats", null), catOf = load("catOf", {}), shots = load("shots", []), drawn = "", askedAt = 0, fading = 0;
   var COLORS = ["#8e7557", "#97c86d", "#fac255", "#cfc482", "#ce5950", "#8e7557", "#7f9fd0", "#5fb3a8"];
-  // To choose from: these, and the ones of the counter app
-  var PALETTE = COLORS.filter(function (c, i) { return COLORS.indexOf(c) === i; }).concat("#e53935", "#d81b60", "#8e24aa", "#5e35b1", "#3949ab", "#1e88e5", "#00acc1", "#00897b", "#43a047", "#fb8c00", "#583300", "#546e7a");
+  // To choose from: these, and the ones of the counter app. No pink: that is the total
+  var PALETTE = COLORS.filter(function (c, i) { return COLORS.indexOf(c) === i; }).concat("#e53935", "#8e24aa", "#5e35b1", "#3949ab", "#1e88e5", "#00acc1", "#00897b", "#43a047", "#fb8c00", "#583300", "#546e7a");
   key = link.get("k") || load("key", "");
   function index() { byId = {}; list.people.forEach(function (p) { byId[p[0]] = p; }); }
   script = String(load("script", "")); versions();
@@ -314,29 +322,52 @@
     goHome(); sync(false);
   }
   function el(tag, text, click) { var e = document.createElement(tag); if (text != null) e.textContent = text; if (click) e.onclick = click; return e; }
+  function mark() { [].forEach.call($("home").querySelectorAll("footer button"), function (b, i) { b.className = i === pageNo ? "on" : ""; }); }
   function drawHome(total) {
-    var all = shown(), names = all.map(function (c) { return c[0]; }), box = $("home"), looks = JSON.stringify([all, all.map(colorOf), !!list.counters, cards]);
+    var all = shown(), names = all.map(function (c) { return c[0]; }), box = $("home"), looks = JSON.stringify([all, all.map(colorOf), !!list.counters, cards, most]);
+    var was = box.hidden;
     box.hidden = !names.length || asking || !!cat || !key;
     $("back").hidden = !cat; if (names.length) $("ret").hidden = $("photo").hidden = true;
     document.body.classList.toggle("tally", !!names.length); document.body.classList.toggle("asks", !!cat && !!retNo); fade();
     if (box.hidden) return;
-    if (drawn !== looks) {
-      drawn = looks; box.textContent = ""; box.className = names.length < 3 ? "few" : cards ? "cards" : names.length < 5 ? "some" : "";
+    var redrawn = drawn !== looks;
+    if (redrawn) {
+      drawn = looks; box.textContent = "";
       var sum = el("div"), label = el("span", "total"), menu = el("button", "\u2630", function () { nav.hidden = !nav.hidden; nav.lastChild.textContent = $("about").textContent; });
       var nav = el("nav"); nav.hidden = true; menu.setAttribute("aria-label", "Menu");
       box.onclick = function (e) { if (e.target !== menu) nav.hidden = true; };
       sum.className = "sum"; sum.style.background = "#f6869f"; label.append(el("b")); sum.append(el("small"), label, menu); box.append(sum);
+      var pages = el("section"), dots = el("footer"), count = Math.ceil(names.length / most[cards]), of = []; // the most on a page; shared evenly: 7 lines are 4 and 3
+      for (var k = 0; k < count; k++) (function (k) {
+        var many = Math.ceil((names.length - k) / count), one = el("article"), dot = el("button", "\u2022", function () { pages.scrollTo({ left: k * (pages.clientWidth + 10), behavior: "smooth" }); });
+        one.className = many < 3 ? "few" : cards ? "cards" : many < 5 ? "some" : ""; dot.setAttribute("aria-label", "Page " + (k + 1)); pages.append(one); dots.append(dot);
+        for (var j = 0; j < many; j++) of.push({ page: one, wide: j === many - 1 && many % 2 });
+      })(k);
+      pageNo = Math.min(pageNo, count - 1); dots.hidden = count < 2; box.append(pages, dots);
+      pages.onscroll = function () { if (!box.hidden) { pageNo = Math.round(pages.scrollLeft / (pages.clientWidth + 10)); mark(); } };
       names.forEach(function (name, i) {
         var row = el("div"), label = el("span", name), scan = all[i][2], less = el("button", "−", function () { if (scan) openCat(name, true); else tapCount(name, -1); }), more = el("button", "+", function () { if (scan) openCat(name, false); else tapCount(name, 1); });
         less.setAttribute("aria-label", "Remove a token, " + name); more.setAttribute("aria-label", "Give a token, " + name);
-        label.append(el("b")); row.style.background = colorOf(all[i]); row.append(less, label, more); if (names.length % 2 && i === names.length - 1) row.className = "wide"; box.append(row);
+        label.append(el("b"));
+        // A double tap on the name or the number is the same as +
+        var tapped1 = 0; label.onclick = function (e) { if (e.timeStamp - tapped1 < 350) { tapped1 = 0; more.click(); } else tapped1 = e.timeStamp; };
+        row.style.background = colorOf(all[i]); row.append(less, label, more); of[i].page.append(row); if (of[i].wide) row.className = "wide";
       });
-      nav.append(el("button", "History", showPast), el("button", "New distribution", function () { $("zero").onclick(); }), el("button", "Counters", showCounters), el("button", "Layout: " + (cards ? "cards" : "lines"), function () { cards = cards ? 0 : 1; store("cards", cards); state(); }), el("button", "", function () { $("toname").onclick(); }), el("div")); box.append(nav);
-      nav.children[2].hidden = !list.counters; nav.children[3].hidden = names.length < 3; // one or two look the same
+      nav.append(el("button", "New distribution", function () { $("zero").onclick(); }), el("button", "History", showPast), el("button", "Counters", showCounters), el("button", "", function () { $("toname").onclick(); }));
+      // Each phone has its own layout. The menu stays open: the change is seen behind it
+      var pick = function (title, texts, on, act) {
+        var line = el("p"); texts.forEach(function (t, i) { var b = el("button", t, function (e) { e.stopPropagation(); act(i); store("cards", cards); store("most", most); state(); box.querySelector("nav").hidden = false; box.querySelector("nav").lastChild.textContent = $("about").textContent; }); if (i === on) b.className = "on"; line.append(b); });
+        nav.append(el("span", title), line);
+      };
+      if (names.length > 2) pick("Layout", ["Lines", "Cards"], cards, function (i) { cards = i; });
+      if (names.length > 4) pick("Most on a page", ["4", "6", "8"], [4, 6, 8].indexOf(most[cards]), function (i) { most[cards] = [4, 6, 8][i]; });
+      nav.append(el("div")); box.append(nav);
+      nav.children[2].hidden = !list.counters;
     }
+    if (was || redrawn) { var strip = box.querySelector("section"); strip.scrollLeft = pageNo * (strip.clientWidth + 10); mark(); } // the same page as before
     box.querySelectorAll("b").forEach(function (b, i) { b.textContent = i ? inCat(names[i - 1]) : total; });
-    box.querySelectorAll("#home > div > button:first-child").forEach(function (b, i) { b.disabled = !inCat(names[i]); });
-    var last = box.querySelectorAll("nav button")[4]; last.hidden = !kept.length || !list.todo; last.textContent = "Photos to name: " + kept.length;
+    box.querySelectorAll("article button:first-child").forEach(function (b, i) { b.disabled = !inCat(names[i]); });
+    var last = box.querySelectorAll("nav button")[3]; last.hidden = !kept.length || !list.todo; last.textContent = "Photos to name: " + kept.length;
     var note = box.querySelector("small"), n = waiting();
     note.textContent = blind || problem || (n ? n + " to send" : last.hidden ? "" : kept.length + (kept.length > 1 ? " photos" : " photo") + " to name");
     note.className = blind || problem || (n && Date.now() - waitSince > 4000) ? "warn" : "";
@@ -345,17 +376,45 @@
   // It is changed in the sheet, for all phones, so only with a connection.
   function showCounters() {
     var box = $("edit"), rows = [false, true]; box.textContent = "";
-    box.append(el("button", "Close", function () { box.hidden = true; }), el("h2", "Counters"), el("small", "Tap a counter to change it. It changes on all phones."));
+    box.append(el("button", "Close", function () { box.hidden = true; }), el("h2", "Counters"), el("small", "Tap a counter to change it. Hold \u2261 and drag to move it. It changes on all phones."));
+    var part = el("section"), wrong = el("div"); wrong.className = "wrong"; wrong.hidden = true; wrong.setAttribute("role", "alert"); box.append(part, wrong);
     rows.forEach(function (off) {
       var some = counters().filter(function (c) { return !!c[3] === off; });
       if (off && some.length) box.append(el("h2", "Archived"));
       some.forEach(function (c) {
-        var b = el("button", c[0], function () { editCounter(c); }); b.className = "one" + (off ? " off" : ""); b.style.background = colorOf(c);
-        b.append(el("small", c[2] ? "scan" : "only count")); box.append(b);
+        var row = el("div"), b = el("button", c[0], function () { editCounter(c); }); b.className = "one" + (off ? " off" : ""); (off ? b : row).style.background = colorOf(c);
+        b.append(el("small", c[2] ? "scan" : "only count"));
+        if (off) { box.append(b); return; }
+        var grip = el("button", "\u2261"); grip.className = "grip"; grip.setAttribute("aria-label", "Move " + c[0]); row.className = "move"; row.counter = c; row.append(b, grip); part.append(row);
+        dragBy(grip, row, box, wrong);
       });
       if (!off) box.append(el("button", "+ New counter", function () { editCounter(null); }));
     });
     box.hidden = false; box.scrollTop = 0;
+  }
+  // The others make place while it is dragged; the order is saved when it is let go
+  function dragBy(grip, row, box, wrong) {
+    var from = 0, before = "";
+    function order() { return [].map.call(row.parentNode.children, function (r) { return r.counter; }); }
+    grip.onpointerdown = function (e) { grip.setPointerCapture(e.pointerId); from = e.clientY + box.scrollTop; before = JSON.stringify(order()); row.classList.add("held"); };
+    grip.onpointermove = function (e) {
+      if (!before) return;
+      if (e.clientY > innerHeight - 60) box.scrollTop += 10; else if (e.clientY < 60) box.scrollTop -= 10;
+      var y = e.clientY + box.scrollTop, next, prev, step;
+      while ((next = row.nextElementSibling) && y - from > (step = next.offsetHeight + 10) / 2) { row.parentNode.insertBefore(next, row); from += step; }
+      while ((prev = row.previousElementSibling) && from - y > (step = prev.offsetHeight + 10) / 2) { row.parentNode.insertBefore(prev, row.nextSibling); from -= step; }
+      row.style.transform = "translateY(" + (y - from) + "px)";
+    };
+    grip.onpointerup = grip.onpointercancel = async function () {
+      var was = before, now = order(); before = ""; row.classList.remove("held"); row.style.transform = "";
+      if (!was || JSON.stringify(now) === was) return;
+      wrong.hidden = true;
+      try {
+        var d = await call({ order: now.concat(counters().filter(function (c) { return c[3]; })).map(function (c) { return [c[0], colorOf(c)]; }) });
+        if (!d.ordered) throw new Error("older script");
+        setCounters(d.counters); listAt = 0; state(); sync(true); // the history comes in the same order
+      } catch (e) { showCounters(); $("edit").querySelector(".wrong").textContent = e.message === "older script" ? "The script in the sheet is older: the order cannot be changed yet." : "No connection. The order has not changed."; $("edit").querySelector(".wrong").hidden = false; }
+    };
   }
   function ruleOf(name) { return /\bNRI\b/i.test(name) ? "nri" : /\bresidents?\b/i.test(name) ? "res" : ""; }
   function editCounter(c) {
