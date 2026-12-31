@@ -143,13 +143,10 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   // Shown on the first screen. Change it with every publication.
-  var PAGE = "2026-12-31 21:45", script = "";
+  var PAGE = "2026-12-31 21:56", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   var ready = /^[\w-]{20,}$/.test(dep);
-  // Optional name in the link (#u=...&n=...): offered for the icon on the Home Screen
-  var title = (link.get("n") || "").slice(0, 30);
-  if (title) { document.title = title; document.querySelector('meta[name="apple-mobile-web-app-title"]').content = title; }
   var API = "https://script.google.com/macros/s/" + dep + "/exec";
   var SIZE = 640, GONE_MS = 600, AGAIN_MS = 1500, LATE_MS = 60000, REFRESH_MS = 180000, IDLE_MS = 30000, OPEN_MS = 120000;
   var video = $("v"), canvas = document.createElement("canvas"), ctx = canvas.getContext("2d", { willReadFrequently: true });
@@ -160,6 +157,15 @@
   ["queue", "list", "mine"].forEach(function (n) { try { localStorage.removeItem("scan." + n); } catch (e) { /* no storage */ } });
   function load(name, fallback) { name = MEM + name; try { return JSON.parse(localStorage.getItem(name)) || fallback; } catch (e) { return fallback; } }
   function store(name, value) { name = MEM + name; try { localStorage.setItem(name, JSON.stringify(value)); return true; } catch (e) { return false; } }
+  // The name for the icon on the Home Screen comes from the sheet, or before that from the link
+  // (#u=...&n=...). It goes into the link too, so that a link given out without it offers it as well.
+  function iconName(name) {
+    name = String(name || "").slice(0, 30);
+    if (!name) return;
+    document.title = name; document.querySelector('meta[name="apple-mobile-web-app-title"]').content = name;
+    if (link.get("n") !== name) { link.set("n", name); history.replaceState(null, "", location.pathname + location.search + "#" + link.toString().replace(/\+/g, "%20")); }
+  }
+  iconName(load("icon", "") || link.get("n"));
   var queue = load("queue", []), list = load("list", { people: [], last: {} }), mine = load("mine", {}), undos = load("undos", []), photos = load("photos", []), backs = load("backs", []), taps = load("taps", []), sendingTaps = false, tapTimer = 0, menuGuard = null, cards = load("cards", 0), most = load("most", [8, 8]), pageNo = 0, sendingBack = false, sendingPhoto = false, waitSince = 0;
   var latest = null, skip = null, busy = 0, hinted = false, about = null, given = load("given", null), begin = load("begin", null) || null, asking = false, paused = false, recount = false, ret = "", retDone = null, retNo = null, retTurn = 0, retWho = "", reads = {}, byId = {}, listAt = 0, sending = false, problem = "", blind = "";
   // Categories (list.tally, from the sheet): cat = the one whose scan page is open,
@@ -569,6 +575,7 @@
   function versions() { $("about").textContent = "Page " + PAGE + (script ? " \u00b7 Script " + script : ""); }
   function counted(d, other) {
     if (d.version && d.version !== script) { script = String(d.version).slice(0, 16); store("script", script); versions(); }
+    if (d.icon && d.icon !== load("icon", "")) { store("icon", d.icon); iconName(d.icon); }
     if (begin && d.started === begin.at) { begin = null; store("begin", begin); }
     if (d.counters && tally()) setCounters(d.counters);
     if (d.starts) { list.starts = d.starts; store("list", list); }
