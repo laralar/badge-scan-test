@@ -140,7 +140,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   // Shown on the first screen. Change it with every publication.
-  var PAGE = "2026-12-31 21:02", script = "";
+  var PAGE = "2026-12-31 21:25", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   var ready = /^[\w-]{20,}$/.test(dep);
@@ -970,7 +970,7 @@
         note: "Card " + c.no + (c.name ? ", " + c.name : "") });
     }
     else if (id) {
-      show("new", "Not on the list yet. Give token", name, cat ? "Saved. No photo needed: name and x come with the next AVMS Data." : "The x comes with the next report.", last); beep(660);
+      show("new", "Not on the list yet. Give token", name, cat ? "Saved. No photo needed: name and x come with the next report." : "The x comes with the next report.", last); beep(660);
       if (!cat && list.photos && video.videoWidth) offerPhoto({ text: "Photo of the front (only if needed)", who: who, auto: true, until: performance.now() + 10000,
         note: "Badge " + id });
     }
