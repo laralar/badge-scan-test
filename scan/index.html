@@ -139,7 +139,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   // Shown on the first screen. Change it with every publication.
-  var PAGE = "2026-12-31 20:42", script = "";
+  var PAGE = "2026-12-31 20:48", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   var ready = /^[\w-]{20,}$/.test(dep);
@@ -211,7 +211,7 @@
     show("", "Cancelled. No token.", $("big").textContent, "", "Nothing was saved."); flash(); beep(330);
   }
   $("undo").onclick = function () {
-    if (about && about.must) { cancelCard(); return; }
+    if (about && about.must) { cancelCard(); goHome(); return; }
     if (!latest) return;
     var s = latest, today = dayOf(s.time); latest = null;
     if (s.shot) { dropShot(s.shot); return; }
