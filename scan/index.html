@@ -87,7 +87,7 @@
   #enter label { font-size: 24px; font-weight: 600 }
   #code { min-height: 56px; padding: 0 14px; border: 1px solid #777; border-radius: 12px; background: #222; font-size: 24px; text-transform: uppercase }
   #enter button { min-height: 56px; border: 0; border-radius: 12px; background: #0b6b35; font-weight: 600 }
-  #shot { width: 100%; background: #fff; color: #1c4f9c } #yes { flex: 1 } #choice #yes { background: #fff; color: #5b2a86 } #panel.bad #choice #yes { color: #8c1d1d } #choice button { flex: 1 }
+  #shot { width: 100%; background: #fff; color: #1c4f9c } #yes { flex: 1 } #choice #yes { background: #fff; color: #5b2a86 } #panel.bad #choice #yes { color: #8c1d1d } #panel.again #choice #yes { color: #9a4d00 } #choice button { flex: 1 }
   [hidden] { display: none !important }
 </style>
 </head>
@@ -139,7 +139,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   // Shown on the first screen. Change it with every publication.
-  var PAGE = "2026-12-31 20:36", script = "";
+  var PAGE = "2026-12-31 20:42", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   var ready = /^[\w-]{20,}$/.test(dep);
@@ -222,6 +222,7 @@
     skip = { who: s.who, at: performance.now() };
     var old = earlier(s.who, today);
     show("", "Undone. No token.", s.name, s.info, (old ? when(old) + "\n" : "") + "Changed your mind? Scan the badge again.");
+    if (cat) { endReturn(); goHome(); }
     flash(); beep(330); state(); sync(false);
   };
   function show(cls, verdict, big, info, last) {
@@ -478,6 +479,7 @@
     box.hidden = false; box.scrollTop = 0;
   }
   $("back").onclick = function () {
+    if (retDone && $("no").hidden) { $("yes").onclick(); return; } // only something to read: the same as OK
     if (retNo) cancel(); // a question not answered: no token
     else {
       if (about && about.must) cancelCard();
@@ -800,9 +802,13 @@
     if (who) skip = { who: who, at: performance.now() };
   }
   function question(yes, action, no, other) {
-    $("yes").textContent = yes; $("no").textContent = no || "Cancel"; $("choice").hidden = false;
+    $("yes").textContent = yes; $("no").textContent = no || "Cancel"; $("no").hidden = no === ""; $("choice").hidden = false;
     ret = "ask"; retDone = action; retNo = other || null;
     if (cat) { stop(); state(); } // the answer may take a while: no camera until the next person
+  }
+  // No token, or nothing removed: it stays, without the counters behind it, until somebody has read it
+  function mustRead() {
+    question("OK", function () { var given = latest; endReturn(); latest = given; show("", "", "Nothing done", ""); goHome(); }, "");
   }
   async function giveBack(code) {
     var id = badgeId(code), p = id && byId[id], turn = ++retTurn;
@@ -811,7 +817,7 @@
     retWho = id;
     function ask(day, byHand) {
       var own = away ? categoryOf(id) : "";
-      if (away && day !== thisDay()) { endReturn(id); show("", "Nothing removed", name, info, "No token today.\n" + when(day)); goHome(); return; }
+      if (away && day !== thisDay()) { endReturn(id); show("", "Nothing removed", name, info, "No token today.\n" + when(day)); mustRead(); return; }
       show("ret", "Return token" + (own ? " \u00b7 " + own : ""), name, info, away ? (own === cat || !own ? "Remove the token of today?" : "This token was counted under " + own + ". Remove it there?") : "Remove the visit of " + dayName(day) + "?");
       question("Yes, remove", function () {
         endReturn(id);
@@ -834,7 +840,7 @@
         if (turn !== retTurn) return;
         if (!got) throw new Error("no list");
         var at = got.last[id] || "", day = dayOf(at);
-        if (!day) { endReturn(id); show("", "Return token", name, info, "No visit recorded. Nothing to remove."); goHome(); return; }
+        if (!day) { endReturn(id); show("", "Return token", name, info, "No visit recorded. Nothing to remove."); if (cat) mustRead(); return; }
         ask(day, at.length <= 10);
       } catch (e) {
         if (turn !== retTurn) return;
@@ -914,7 +920,7 @@
       show("again", "Already scanned today", name, info, (before.length > 10 ? "At " + before.slice(11, 16) : "Marked today") +
         (reads[who] > 1 ? " · badge read " + reads[who] + " times" : "") + (old ? "\n" + when(old) : ""));
       offerUndo(latest && latest.who === who && Date.now() - latest.at < LATE_MS);
-      if (cat && id) { $("last").textContent += "\nNo new token" + (categoryOf(who) ? ": it is in " + categoryOf(who) : ""); goHome(); }
+      if (cat && id) { $("last").textContent += "\nNo new token" + (categoryOf(who) ? ": it is in " + categoryOf(who) : ""); mustRead(); }
       flash(); beep(440, 2); return;
     }
     var other = p && !answer && !anyway && cat && misfit(p);
