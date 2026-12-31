@@ -41,6 +41,9 @@
   #home > .sum button { background: none; font-size: 30px } #home > nav { position: absolute; right: 10px; top: calc(80px + env(safe-area-inset-top)); width: 250px; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 14px; background: #222; box-shadow: 0 6px 30px #000; font-size: 13px; color: #aaa; text-align: center } #home > nav button { color: #fff } #home > nav button, #past > button { flex: 1; min-height: 44px; border: 1px solid #777; border-radius: 12px; background: none; font-size: 15px }
   #past { position: fixed; z-index: 2 } #past > button { flex: 0 0 50px } #past div { border-bottom: 1px solid #333; padding: 10px 6px } #past p { display: flex; justify-content: space-between; font-size: 20px } #past small { display: block; color: #bbb; font-size: 15px; font-weight: 400 }
   #home.some > :not(.sum) b { font-size: 60px } #home.few > :not(.sum) b { font-size: 96px } #home.few > :not(.sum) span { font-size: 22px }
+  /* Cards: two beside each other, + and - below the number; the last of an odd number is wide */
+  #home.cards { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 70px; grid-auto-rows: minmax(130px, 1fr) } #home.cards > .sum, #home.cards > .wide { grid-column: 1 / -1 }
+  #home.cards > div:not(.sum) { display: grid; grid-template: "n n" 1fr "l m" 38% / 1fr 1fr; min-width: 0 } #home.cards > :not(.sum) span { grid-area: n; white-space: normal; padding: 6px 8px 0 } #home.cards > :not(.sum) button { width: auto; background: rgba(0,0,0,.14) } #home.cards > :not(.sum) button + span + button { border-left: 2px solid rgba(255,255,255,.35) }
   #edit { position: fixed; inset: 0; z-index: 3; background: #111; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: calc(12px + env(safe-area-inset-top)) 14px calc(14px + env(safe-area-inset-bottom)) } #edit h2 { font-size: 22px } #edit small { color: #bbb; font-size: 15px; font-weight: 400 }
   #edit button { flex: 0 0 auto; min-height: 52px; padding: 0 16px; border: 1px solid #777; border-radius: 12px; background: none; font-weight: 600 } #edit button.one { display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 0; text-align: left } #edit button.one small { color: #fff } #edit button.off { opacity: .55 } #edit button.save { background: #0b6b35; border: 0 } #edit button:disabled { opacity: .4 }
   #edit input[type=text] { min-height: 52px; padding: 0 14px; border: 1px solid #777; border-radius: 12px; background: #222; font-size: 20px } #edit p { display: flex; flex-wrap: wrap; gap: 10px } #edit p button { width: 46px; min-height: 46px; padding: 0; border: 3px solid #111; border-radius: 23px } #edit p button.on { border-color: #fff }
@@ -127,7 +130,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   // Shown on the first screen. Change it with every publication.
-  var PAGE = "2026-12-31 19:50", script = "";
+  var PAGE = "2026-12-31 19:54", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   var ready = /^[\w-]{20,}$/.test(dep);
@@ -144,7 +147,7 @@
   ["queue", "list", "mine"].forEach(function (n) { try { localStorage.removeItem("scan." + n); } catch (e) { /* no storage */ } });
   function load(name, fallback) { name = MEM + name; try { return JSON.parse(localStorage.getItem(name)) || fallback; } catch (e) { return fallback; } }
   function store(name, value) { name = MEM + name; try { localStorage.setItem(name, JSON.stringify(value)); return true; } catch (e) { return false; } }
-  var queue = load("queue", []), list = load("list", { people: [], last: {} }), mine = load("mine", {}), undos = load("undos", []), photos = load("photos", []), backs = load("backs", []), taps = load("taps", []), sendingTaps = false, tapTimer = 0, sendingBack = false, sendingPhoto = false, waitSince = 0;
+  var queue = load("queue", []), list = load("list", { people: [], last: {} }), mine = load("mine", {}), undos = load("undos", []), photos = load("photos", []), backs = load("backs", []), taps = load("taps", []), sendingTaps = false, tapTimer = 0, cards = load("cards", 0), sendingBack = false, sendingPhoto = false, waitSince = 0;
   var latest = null, skip = null, busy = 0, hinted = false, about = null, given = load("given", null), begin = load("begin", null) || null, asking = false, paused = false, recount = false, ret = "", retDone = null, retNo = null, retTurn = 0, retWho = "", reads = {}, byId = {}, listAt = 0, sending = false, problem = "", blind = "";
   // Categories (list.tally, from the sheet): cat = the one whose scan page is open,
   // away = opened with "-", cats = [distribution, { category: tokens }] from the sheet
@@ -312,13 +315,13 @@
   }
   function el(tag, text, click) { var e = document.createElement(tag); if (text != null) e.textContent = text; if (click) e.onclick = click; return e; }
   function drawHome(total) {
-    var all = shown(), names = all.map(function (c) { return c[0]; }), box = $("home"), looks = JSON.stringify([all, all.map(colorOf), !!list.counters]);
+    var all = shown(), names = all.map(function (c) { return c[0]; }), box = $("home"), looks = JSON.stringify([all, all.map(colorOf), !!list.counters, cards]);
     box.hidden = !names.length || asking || !!cat || !key;
     $("back").hidden = !cat; if (names.length) $("ret").hidden = $("photo").hidden = true;
     document.body.classList.toggle("tally", !!names.length); document.body.classList.toggle("asks", !!cat && !!retNo); fade();
     if (box.hidden) return;
     if (drawn !== looks) {
-      drawn = looks; box.textContent = ""; box.className = names.length < 3 ? "few" : names.length < 5 ? "some" : "";
+      drawn = looks; box.textContent = ""; box.className = names.length < 3 ? "few" : cards ? "cards" : names.length < 5 ? "some" : "";
       var sum = el("div"), label = el("span", "total"), menu = el("button", "\u2630", function () { nav.hidden = !nav.hidden; nav.lastChild.textContent = $("about").textContent; });
       var nav = el("nav"); nav.hidden = true; menu.setAttribute("aria-label", "Menu");
       box.onclick = function (e) { if (e.target !== menu) nav.hidden = true; };
@@ -326,14 +329,14 @@
       names.forEach(function (name, i) {
         var row = el("div"), label = el("span", name), scan = all[i][2], less = el("button", "−", function () { if (scan) openCat(name, true); else tapCount(name, -1); }), more = el("button", "+", function () { if (scan) openCat(name, false); else tapCount(name, 1); });
         less.setAttribute("aria-label", "Remove a token, " + name); more.setAttribute("aria-label", "Give a token, " + name);
-        label.append(el("b")); row.style.background = colorOf(all[i]); row.append(less, label, more); box.append(row);
+        label.append(el("b")); row.style.background = colorOf(all[i]); row.append(less, label, more); if (names.length % 2 && i === names.length - 1) row.className = "wide"; box.append(row);
       });
-      nav.append(el("button", "History", showPast), el("button", "New distribution", function () { $("zero").onclick(); }), el("button", "Counters", showCounters), el("button", "", function () { $("toname").onclick(); }), el("div")); box.append(nav);
-      nav.children[2].hidden = !list.counters;
+      nav.append(el("button", "History", showPast), el("button", "New distribution", function () { $("zero").onclick(); }), el("button", "Counters", showCounters), el("button", "Layout: " + (cards ? "cards" : "lines"), function () { cards = cards ? 0 : 1; store("cards", cards); state(); }), el("button", "", function () { $("toname").onclick(); }), el("div")); box.append(nav);
+      nav.children[2].hidden = !list.counters; nav.children[3].hidden = names.length < 3; // one or two look the same
     }
     box.querySelectorAll("b").forEach(function (b, i) { b.textContent = i ? inCat(names[i - 1]) : total; });
     box.querySelectorAll("#home > div > button:first-child").forEach(function (b, i) { b.disabled = !inCat(names[i]); });
-    var last = box.querySelectorAll("nav button")[3]; last.hidden = !kept.length || !list.todo; last.textContent = "Photos to name: " + kept.length;
+    var last = box.querySelectorAll("nav button")[4]; last.hidden = !kept.length || !list.todo; last.textContent = "Photos to name: " + kept.length;
     var note = box.querySelector("small"), n = waiting();
     note.textContent = blind || problem || (n ? n + " to send" : last.hidden ? "" : kept.length + (kept.length > 1 ? " photos" : " photo") + " to name");
     note.className = blind || problem || (n && Date.now() - waitSince > 4000) ? "warn" : "";
