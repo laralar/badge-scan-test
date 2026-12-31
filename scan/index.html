@@ -56,7 +56,7 @@
   #edit button { flex: 0 0 auto; min-height: 52px; padding: 0 16px; border: 1px solid #777; border-radius: 12px; background: none; font-weight: 600 } #edit button.one { display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 0; text-align: left } #edit button.one small { color: #fff } #edit button.off { opacity: .55 } #edit button.save { background: #0b6b35; border: 0 } #edit button:disabled { opacity: .4 }
   #edit .move { display: flex; border-radius: 12px; position: relative; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none } #edit .move .one { flex: 1; min-width: 0 } #edit .grip { width: 60px; border: 0; padding: 0; font-size: 28px; touch-action: none } #edit .held { z-index: 1; box-shadow: 0 6px 24px #000; filter: brightness(1.12) } #edit section { display: flex; flex-direction: column; gap: 10px }
   #edit input[type=text] { min-height: 52px; padding: 0 14px; border: 1px solid #777; border-radius: 12px; background: #222; font-size: 20px } #edit p { display: flex; flex-wrap: wrap; gap: 10px } #edit p button { width: 46px; min-height: 46px; padding: 0; border: 3px solid #111; border-radius: 23px } #edit p button.on { border-color: #fff }
-  #edit label { display: flex; align-items: center; justify-content: space-between; min-height: 48px; font-weight: 600 } #edit label input { width: 30px; height: 30px; accent-color: #43a047 } #edit .wrong { background: #8c1d1d; border-radius: 10px; padding: 10px 14px }
+  #edit label { display: flex; align-items: center; justify-content: space-between; min-height: 48px; font-weight: 600 } #edit label input { width: 30px; height: 30px; accent-color: #43a047 } #edit label input.many { width: 120px; height: 52px; font-size: 24px; text-align: right } #edit .wrong { background: #8c1d1d; border-radius: 10px; padding: 10px 14px }
   #panel { padding: 16px 18px calc(16px + env(safe-area-inset-bottom)); background: #222; min-height: 250px }
   #panel.ok { background: #0b6b35 } #panel.again { background: #9a4d00 } #panel.new { background: #1c4f9c } #panel.bad { background: #8c1d1d } #panel.ret { background: #5b2a86 }
   /* With categories they fill the screen, and the result floats over them */
@@ -139,7 +139,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   // Shown on the first screen. Change it with every publication.
-  var PAGE = "2026-12-31 20:32", script = "";
+  var PAGE = "2026-12-31 20:36", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   var ready = /^[\w-]{20,}$/.test(dep);
@@ -423,8 +423,15 @@
     var name = el("input"), dots = el("p"), scan = el("input"), row = el("label", "Scan the badge"), about = el("small"), wrong = el("div"), buttons = [];
     box.textContent = ""; name.type = "text"; name.maxLength = 40; name.placeholder = "Name"; name.autocomplete = "off"; name.setAttribute("autocapitalize", "none"); name.setAttribute("aria-label", "Name"); name.value = c ? c[0] : "";
     scan.type = "checkbox"; scan.checked = c ? !!c[2] : true; row.append(scan); wrong.className = "wrong"; wrong.hidden = true; wrong.setAttribute("role", "alert");
+    // The number of the distribution going on, to correct it by hand: the difference is counted without a
+    // person. Scans that come meanwhile stay, and the total is always the sum
+    var many = el("input"), manyRow = el("label", "Number now"), sum = el("small"), had = c ? inCat(c[0]) : 0;
+    many.type = "text"; many.inputMode = "numeric"; many.maxLength = 5; many.className = "many"; many.value = had; many.setAttribute("aria-label", "Number now"); manyRow.append(many);
+    many.onfocus = function () { many.select(); };
+    function more() { return /^\s*\d+\s*$/.test(many.value) ? Number(many.value) - had : NaN; }
     function tell() {
       wrong.hidden = true;
+      var n = more(); sum.textContent = !n ? "To correct the count, type the right number." : (n > 0 ? "+" : "\u2212") + Math.abs(n) + " without a name, nobody gets or loses an x. The total goes from " + totalNow() + " to " + Math.max(0, totalNow() + n) + ".";
       var rule = ruleOf(name.value);
       about.textContent = !scan.checked ? "+ and \u2212 only count, without the camera. Nobody gets an x in the sheet."
         : "+ opens the camera, and the person gets the x. " + (rule === "nri" ? "Only for NRI people, because of NRI in the name." : rule ? "Only for people on RES RR ETC, because of residents in the name." : "For everybody.");
@@ -432,7 +439,8 @@
     function paint() { [].forEach.call(dots.children, function (b) { b.className = b.value === color ? "on" : ""; }); }
     (PALETTE.indexOf(color) < 0 ? [color].concat(PALETTE) : PALETTE).forEach(function (x) { var b = el("button", "", function () { color = x; paint(); }); b.value = x; b.style.background = x; b.setAttribute("aria-label", "Colour " + x); dots.append(b); });
     async function save(off) {
-      var old = c ? c[0] : "", now = name.value.replace(/\s+/g, " ").trim(), text = "";
+      var old = c ? c[0] : "", now = name.value.replace(/\s+/g, " ").trim(), text = "", n = more();
+      if (isNaN(n) || Math.abs(n) > 1000) { wrong.textContent = isNaN(n) ? "Please type a number." : "At most 1000 more or less at once."; wrong.hidden = false; return; }
       buttons.forEach(function (b) { b.disabled = true; }); wrong.hidden = true; buttons[0].textContent = "Saving";
       try {
         var d = await call({ counter: { old: old, name: now, color: color, scan: scan.checked, off: off } });
@@ -442,16 +450,17 @@
           store("queue", queue); store("taps", taps); store("photos", photos); store("undos", undos); store("backs", backs); store("shots", shots); store("catOf", catOf);
           Object.keys(list.catOf || {}).forEach(function (w) { if (list.catOf[w] === old) list.catOf[w] = now; }); store("list", list);
         }
-        if (!text) { counted(d, true); state(); showCounters(); return; }
+        if (!text) { counted(d, true); if (n) tapCount(now, n); state(); showCounters(); return; }
       } catch (e) { text = "No connection. Please try again."; }
       buttons.forEach(function (b) { b.disabled = false; }); buttons[0].textContent = "Save"; wrong.textContent = text; wrong.hidden = false;
     }
-    name.oninput = scan.onchange = tell; tell(); paint();
+    name.oninput = scan.onchange = many.oninput = tell; tell(); paint();
     buttons = [el("button", "Save", function () { save(!!(c && c[3])); }), el("button", "Cancel", showCounters)]; buttons[0].className = "save";
     if (c) buttons.push(el("button", c[3] ? "Show it again" : "Archive", function () {
       if (c[3] || confirm("Archive " + c[0] + "? It goes away from all phones. Its numbers stay in the sheet and in the history, and you can bring it back.")) save(!c[3]);
     }));
-    box.append(el("h2", c ? "Change counter" : "New counter"), name, dots, row, about, wrong, buttons[0], buttons[1]); if (buttons[2]) box.append(buttons[2]);
+    box.append(el("h2", c ? "Change counter" : "New counter"), name); if (c && !c[3]) box.append(manyRow, sum);
+    box.append(dots, row, about, wrong, buttons[0], buttons[1]); if (buttons[2]) box.append(buttons[2]);
     box.scrollTop = 0; if (!c) name.focus();
   }
   // Every distribution, the newest first; the one going on with what is not sent yet
