@@ -121,7 +121,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   // Shown on the first screen. Change it with every publication.
-  var PAGE = "2026-12-31 19:37", script = "";
+  var PAGE = "2026-12-31 19:41", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   var ready = /^[\w-]{20,}$/.test(dep);
@@ -243,7 +243,9 @@
   $("shut").onclick = function () { $("panel").classList.add("gone", "now"); offerPhoto(null); };
   function goHome() {
     if (!tally()) return;
-    cat = ""; away = false; state();
+    cat = ""; away = false;
+    if ($("start").hidden) stop(); // the camera is only for the scan page
+    state();
   }
   function openCat(name, minus) {
     if (asking) return;
@@ -316,7 +318,6 @@
       if (ret) endReturn();
     }
     goHome();
-    if (!document.hidden) { stop(); state(); } // nobody to scan now. After a scan the camera stays on for the next person
   };
   function totalNow() {
     var today = thisDay(), from = begin ? begin.at : "", here = queue.filter(function (q) { return q.answer !== "No token" && badgeId(q.code) && q.time >= from; }).length +
@@ -838,7 +839,7 @@
     clearTimeout(timer); sending = false; state();
     if (again) sync(false); else { sendBacks(); sendPhotos(); }
   }
-  setInterval(function () { state(); sendPhotos(); sendBacks(); sendNames(); var stale = Date.now() - listAt > REFRESH_MS; if (queue.length || undos.length || stale || recount || begin || (atHome() && $("start").hidden && Date.now() - askedAt > 20000)) { askedAt = Date.now(); if (!sending) recount = false; sync(stale); } }, 10000);
+  setInterval(function () { state(); sendPhotos(); sendBacks(); sendNames(); var stale = Date.now() - listAt > REFRESH_MS; if (queue.length || undos.length || stale || recount || begin || (atHome() && !document.hidden && performance.now() - active < 600000 && Date.now() - askedAt > 20000)) { askedAt = Date.now(); if (!sending) recount = false; sync(stale); } }, 10000);
   addEventListener("online", function () { sendPhotos(); sync(true); });
 
   ZXingWASM.prepareZXingModule({
@@ -955,7 +956,8 @@
       await openCamera();
       if (tally() && !cat) { stop(); state(); return; } // Back was faster than the camera
       if ($("big").textContent === "Paused") show("", "", "Ready", "Hold a badge in the square.");
-      $("start").hidden = true; paused = false; active = performance.now(); loop(++session); sync(true);
+      $("start").hidden = true; paused = false; active = performance.now(); loop(++session);
+      if (!cat || Date.now() - listAt > 60000) sync(true); // it starts for every person: not the whole list each time
       if (navigator.wakeLock) navigator.wakeLock.request("screen").then(function (w) { if ($("start").hidden) awake = w; else w.release(); }).catch(function () {});
     } catch (e) {
       show("bad", "", "Camera did not open", e.name === "NotAllowedError" ? "Allow the camera for this page, then tap again." : e.message);
