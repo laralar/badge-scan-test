@@ -31,14 +31,19 @@
   #count { padding: 8px 18px; background: #000; font-weight: 600; font-variant-numeric: tabular-nums } #count.warn { background: #9a4d00 }
   #flash { z-index: 2 }
   #home, #past { position: absolute; inset: 0; background: #111; display: flex; flex-direction: column; gap: 6px; overflow: auto; padding: calc(8px + env(safe-area-inset-top)) 10px 8px; font-weight: 600; font-variant-numeric: tabular-nums; z-index: 1 }
-  #home > div { display: flex; flex: 1 0 58px; max-height: 84px; align-items: stretch; border-radius: 14px; color: #111; overflow: hidden }
-  #home > .sum { flex: 0 0 50px; align-items: center; justify-content: space-between; padding: 0 18px } #home b { font-size: 28px; line-height: 1.05 }
+  #home > div { display: flex; flex: 1 0 58px; align-items: stretch; border-radius: 14px; color: #fff; overflow: hidden }
+  #home > .sum { flex: 0 0 70px } #home small { width: 19%; padding: 4px; align-self: center; text-align: center; font-size: 12px; line-height: 1.15 } #home small.warn { background: #9a4d00; color: #fff; border-radius: 8px } #home b { font-size: 38px; font-weight: 500; line-height: 1.1 }
   #home span { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; line-height: 1.1; white-space: nowrap; font-size: 17px }
-  #home > div button { width: 19%; border: 0; background: rgba(0,0,0,.1); font-size: 38px; font-weight: 400; line-height: 1; touch-action: manipulation; -webkit-user-select: none; user-select: none } #home > div button:active { background: rgba(0,0,0,.35) } #home > div button:disabled { opacity: .25 }
-  #home > nav { display: flex; gap: 6px; flex: 0 0 auto } #home > nav button, #past > button { flex: 1; min-height: 44px; border: 1px solid #777; border-radius: 12px; background: none; font-size: 15px }
+  #home > div button { width: 19%; border: 0; background: none; font-size: 46px; font-weight: 300; line-height: 1; touch-action: manipulation; -webkit-user-select: none; user-select: none } #home > div button:active { background: rgba(0,0,0,.35) } #home > div button:disabled { opacity: .4 }
+  #home > .sum button { background: none; font-size: 30px } #home > nav { position: absolute; right: 10px; top: calc(80px + env(safe-area-inset-top)); width: 250px; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 14px; background: #222; box-shadow: 0 6px 30px #000; font-size: 13px; color: #aaa; text-align: center } #home > nav button { color: #fff } #home > nav button, #past > button { flex: 1; min-height: 44px; border: 1px solid #777; border-radius: 12px; background: none; font-size: 15px }
   #past { position: fixed; z-index: 2 } #past > button { flex: 0 0 50px } #past div { border-bottom: 1px solid #333; padding: 10px 6px } #past p { display: flex; justify-content: space-between; font-size: 20px } #past small { display: block; color: #bbb; font-size: 15px; font-weight: 400 }
   #panel { padding: 16px 18px calc(16px + env(safe-area-inset-bottom)); background: #222; min-height: 250px }
   #panel.ok { background: #0b6b35 } #panel.again { background: #9a4d00 } #panel.new { background: #1c4f9c } #panel.bad { background: #8c1d1d } #panel.ret { background: #5b2a86 }
+  /* With categories they fill the screen, and the result floats over them */
+  .tally #count { display: none } .tally #frame { top: 45% }
+  .tally #panel { position: absolute; left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); min-height: 0; padding: 14px 16px 16px; border-radius: 18px; box-shadow: 0 6px 40px #000; z-index: 2 }
+  #panel.gone { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .8s, visibility .8s } #panel.now { transition: none }
+  #shut { float: right; width: 52px; height: 52px; margin: -8px -8px 0 6px; border: 0; background: none; font-size: 26px }
   #verdict { font-weight: 600 }
   #big { font-size: 32px; line-height: 1.15; font-weight: 700; overflow-wrap: anywhere; margin: 4px 0 }
   #last { font-size: 21px; margin-top: 6px; white-space: pre-line }
@@ -77,14 +82,15 @@
   <div id="bar">
     <div id="state" class="pill" role="status">Starting</div>
     <button id="torch" class="pill" hidden>Light</button>
-    <button id="back" class="pill" hidden>‹ Back</button>
     <button id="photo" class="pill" hidden>Photo</button>
     <button id="ret" class="pill" hidden>Return</button>
     <button id="search" class="pill">Name</button>
+    <button id="back" class="pill" hidden>Back</button>
   </div>
 </div>
 <div id="count" role="status">Loading the names</div>
 <div id="panel" aria-live="assertive">
+  <button id="shut" aria-label="Close" hidden>✕</button>
   <div id="verdict"></div><div id="big">Ready</div><div id="info">Hold a badge in the square.</div><div id="last"></div>
   <button id="shot" hidden>Can't read it? Photo of the front</button>
   <button id="undo" hidden>Undo</button>
@@ -111,7 +117,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   // Shown on the first screen. Change it with every publication.
-  var PAGE = "2026-12-31 19:04", script = "";
+  var PAGE = "2026-12-31 19:12", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   var ready = /^[\w-]{20,}$/.test(dep);
@@ -132,8 +138,8 @@
   var latest = null, skip = null, busy = 0, hinted = false, about = null, given = load("given", null), begin = load("begin", null) || null, asking = false, paused = false, recount = false, ret = "", retDone = null, retNo = null, retTurn = 0, retWho = "", reads = {}, byId = {}, listAt = 0, sending = false, problem = "", blind = "";
   // Categories (list.tally, from the sheet): cat = the one whose scan page is open,
   // away = opened with "-", cats = [distribution, { category: tokens }] from the sheet
-  var cat = "", away = false, openedAt = 0, cats = load("cats", null), catOf = load("catOf", {}), shots = load("shots", []), drawn = "", askedAt = 0;
-  var COLORS = ["#b39a78", "#99c96e", "#fbc254", "#cfc682", "#e58078", "#a88a6c", "#7fc6c0", "#d8a5d8"];
+  var cat = "", away = false, openedAt = 0, cats = load("cats", null), catOf = load("catOf", {}), shots = load("shots", []), drawn = "", askedAt = 0, fading = 0;
+  var COLORS = ["#8e7557", "#97c86d", "#fac255", "#cfc482", "#ce5950", "#8e7557", "#7f9fd0", "#5fb3a8"];
   key = link.get("k") || load("key", "");
   function index() { byId = {}; list.people.forEach(function (p) { byId[p[0]] = p; }); }
   script = String(load("script", "")); versions();
@@ -198,6 +204,7 @@
     offerUndo(false); $("choice").hidden = true; offerPhoto(null);
     $("panel").className = cls; $("verdict").textContent = verdict; $("big").textContent = big;
     $("info").textContent = info || ""; $("last").textContent = last || "";
+    clearTimeout(fading); fading = 0; fade();
   }
   // Seen on every read, also when the text stays the same and the phone is silent
   function flash() {
@@ -219,6 +226,15 @@
     var m = catOf[who];
     return m && m.at === distNow() ? m.cat : (list.catOf || {})[who] || "";
   }
+  // Over the categories: gone after 5 seconds or with the X. A question waits for its answer, trouble for the X
+  function fade() {
+    var home = atHome(), waits = !$("choice").hidden || !!(about && about.must), p = $("panel");
+    $("shut").hidden = !home || waits;
+    if (tally() && !waits && !cat && (!home || /^(Ready|Paused|Nothing done|)$/.test($("big").textContent))) p.classList.add("gone", "now");
+    else if (!home) { clearTimeout(fading); fading = 0; p.classList.remove("gone", "now"); }
+    else if (!waits && !fading && !p.classList.contains("bad")) fading = setTimeout(function () { p.classList.add("gone"); offerPhoto(null); }, 5000);
+  }
+  $("shut").onclick = function () { $("panel").classList.add("gone", "now"); offerPhoto(null); };
   function goHome() {
     if (!tally()) return;
     cat = ""; away = false; state();
@@ -257,23 +273,27 @@
     var names = tally() ? list.tally : [], box = $("home");
     box.hidden = !names.length || asking || !!cat || !key;
     $("back").hidden = !cat; if (names.length) $("ret").hidden = true; if (cat && away) $("photo").hidden = true;
+    document.body.classList.toggle("tally", !!names.length); fade();
     if (box.hidden) return;
-    // The label with the trouble is behind this page
-    if (blind || problem) $("count").textContent = (blind || problem) + " \u00b7 " + $("count").textContent;
-    if ($("big").textContent === "Ready") show("", "", "Ready", "Tap + to give a token, \u2212 to take one back.");
     if (drawn !== JSON.stringify(names)) {
       drawn = JSON.stringify(names); box.textContent = "";
-      var sum = el("div"); sum.className = "sum"; sum.style.background = "#f5859f"; sum.append(el("span", "total"), el("b")); box.append(sum);
+      var sum = el("div"), label = el("span", "total"), menu = el("button", "\u2630", function () { nav.hidden = !nav.hidden; nav.lastChild.textContent = $("about").textContent; });
+      var nav = el("nav"); nav.hidden = true; menu.setAttribute("aria-label", "Menu");
+      box.onclick = function (e) { if (e.target !== menu) nav.hidden = true; };
+      sum.className = "sum"; sum.style.background = "#f6869f"; label.append(el("b")); sum.append(el("small"), label, menu); box.append(sum);
       names.forEach(function (name, i) {
         var row = el("div"), label = el("span", name), less = el("button", "−", function () { openCat(name, true); }), more = el("button", "+", function () { openCat(name, false); });
         less.setAttribute("aria-label", "Remove a token, " + name); more.setAttribute("aria-label", "Give a token, " + name);
         label.append(el("b")); row.style.background = COLORS[i % COLORS.length]; row.append(less, label, more); box.append(row);
       });
-      var nav = el("nav"); nav.append(el("button", "History", showPast), el("button", "New distribution", function () { $("zero").onclick(); }), el("button", "", function () { $("toname").onclick(); })); box.append(nav);
+      nav.append(el("button", "History", showPast), el("button", "New distribution", function () { $("zero").onclick(); }), el("button", "", function () { $("toname").onclick(); }), el("div")); box.append(nav);
     }
     box.querySelectorAll("b").forEach(function (b, i) { b.textContent = i ? inCat(names[i - 1]) : total; });
     box.querySelectorAll("#home > div > button:first-child").forEach(function (b, i) { b.disabled = !inCat(names[i]); });
-    var last = box.querySelector("nav").lastChild; last.hidden = !kept.length || !list.todo; last.textContent = "Photos to name: " + kept.length;
+    var last = box.querySelectorAll("nav button")[2]; last.hidden = !kept.length || !list.todo; last.textContent = "Photos to name: " + kept.length;
+    var note = box.querySelector("small"), n = waiting();
+    note.textContent = blind || problem || (n ? n + " to send" : last.hidden ? "" : kept.length + (kept.length > 1 ? " photos" : " photo") + " to name");
+    note.className = blind || problem || (n && Date.now() - waitSince > 4000) ? "warn" : "";
   }
   // Every distribution, the newest first; the one going on with what is not sent yet
   function showPast() {
@@ -302,8 +322,9 @@
       (tally() ? backs.filter(function (b) { return b.day === today; }).length : 0);
     return Math.max(0, (given && given[0] === today ? given[1] : 0) + here);
   }
+  function waiting() { return queue.length + undos.length + photos.length + backs.length + names.length + (begin ? 1 : 0); }
   function state() {
-    var n = queue.length + undos.length + photos.length + backs.length + names.length + (begin ? 1 : 0);
+    var n = waiting();
     $("state").textContent = blind || problem || (listAt ? "Connected" : "Connecting"); $("state").className = "pill" + (blind || problem ? " warn" : "");
     $("ret").hidden = !list.giveBack; $("photo").hidden = !list.photos;
     $("state").hidden = !blind && !problem && (!!listAt || !ready); // quiet while all is well
