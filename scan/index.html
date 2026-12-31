@@ -139,7 +139,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   // Shown on the first screen. Change it with every publication.
-  var PAGE = "2026-12-31 20:25", script = "";
+  var PAGE = "2026-12-31 20:30", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   var ready = /^[\w-]{20,}$/.test(dep);
@@ -728,8 +728,6 @@
     $("shot").hidden = !o;
   }
   $("shot").onclick = function () {
-    // From the categories: first the camera, the next tap takes the photo
-    if (atHome()) { if (about) { cat = about.cat; about.until = performance.now() + 30000; skip = { who: about.who, at: performance.now(), until: about.until }; state(); if (!$("start").hidden) start(); } return; }
     if (!about) { $("photo").click(); return; }
     if (video.videoWidth) { about.unseen = false; check(about); }
   };
@@ -941,16 +939,16 @@
     if (p) { show("ok", "Give token" + (why ? " · " + why + ", approved" : ""), name, info, last); beep(880); }
     else if (card) {
       show("new", good ? "Give token" : "Card not linked yet. Give token", name, "", last); beep(660);
-      if (!good && list.photos && video.videoWidth) offerPhoto({ text: "Photo of this card (only if needed)", who: who, auto: true, until: performance.now() + 10000,
+      if (!cat && !good && list.photos && video.videoWidth) offerPhoto({ text: "Photo of this card (only if needed)", who: who, auto: true, until: performance.now() + 10000,
         note: "Card " + c.no + (c.name ? ", " + c.name : "") });
     }
     else if (id) {
-      show("new", "Not on the list yet. Give token", name, "The x comes with the next report.", last); beep(660);
-      if (list.photos && video.videoWidth) offerPhoto({ text: "Photo of the front (only if needed)", who: who, auto: true, until: performance.now() + 10000,
+      show("new", "Not on the list yet. Give token", name, cat ? "Saved. No photo needed: name and x come with the next AVMS Data." : "The x comes with the next report.", last); beep(660);
+      if (!cat && list.photos && video.videoWidth) offerPhoto({ text: "Photo of the front (only if needed)", who: who, auto: true, until: performance.now() + 10000,
         note: "Badge " + id });
     }
     else { show("bad", "Not one of our badges. Saved.", name, "Use the Name button to find the person."); beep(220); }
-    if (cat && id) { $("verdict").textContent += " \u00b7 " + cat; if (about) about.cat = cat; goHome(); }
+    if (cat && id) { $("verdict").textContent += " \u00b7 " + cat; goHome(); }
     offerUndo(id); flash(); state(); sync(false); sendPhotos();
   }
 
@@ -1034,7 +1032,6 @@
       // and longer while something is open: the pause answers a question with "No token"
       var open = ret || retNo || about || checking || !$("find").hidden || !$("names").hidden;
       if (performance.now() - active > (waitSince ? 600000 : open ? OPEN_MS : IDLE_MS)) { standby(); return; }
-      if (about && !about.must && atHome() && performance.now() > about.until) offerPhoto(null);
       if (video.readyState >= 2 && video.videoWidth && $("find").hidden && $("names").hidden && !atHome()) {
         var side = Math.min(video.videoWidth, video.videoHeight) * 0.8;
         canvas.width = canvas.height = SIZE;
