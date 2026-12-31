@@ -139,7 +139,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   // Shown on the first screen. Change it with every publication.
-  var PAGE = "2026-12-31 20:57", script = "";
+  var PAGE = "2026-12-31 21:00", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   var ready = /^[\w-]{20,}$/.test(dep);
@@ -324,6 +324,18 @@
     goHome(); sync(false);
   }
   function el(tag, text, click) { var e = document.createElement(tag); if (text != null) e.textContent = text; if (click) e.onclick = click; return e; }
+  // An icon on the Home Screen has no button to load the page again, and the phone may keep an
+  // old copy: get the newest one past that copy. What is not sent yet stays on the phone.
+  async function update(note) {
+    note.textContent = "Looking for a new version";
+    try {
+      if (!navigator.onLine) throw new Error("offline");
+      var r = await fetch(location.pathname, { cache: "reload" }), found = /PAGE = "([^"]+)"/.exec(await r.text());
+      if (!r.ok || !found) throw new Error("no page");
+      if (found[1] !== PAGE) { location.reload(); return; }
+      note.textContent = "This is the newest version. " + $("about").textContent;
+    } catch (e) { note.textContent = "No connection. Please try again."; }
+  }
   function mark() { [].forEach.call($("home").querySelectorAll("footer button"), function (b, i) { b.className = i === pageNo ? "on" : ""; }); }
   function drawHome(total) {
     var all = shown(), names = all.map(function (c) { return c[0]; }), box = $("home"), looks = JSON.stringify([all, all.map(colorOf), !!list.counters, cards, most]);
@@ -363,7 +375,7 @@
       };
       if (names.length > 2) pick("Layout", ["Lines", "Cards"], cards, function (i) { cards = i; });
       if (names.length > 4) pick("Most on a page", ["4", "6", "8"], [4, 6, 8].indexOf(most[cards]), function (i) { most[cards] = [4, 6, 8][i]; });
-      nav.append(el("div")); box.append(nav);
+      nav.append(el("button", "Update app", function (e) { e.stopPropagation(); update(nav.lastChild); }), el("div")); box.append(nav);
       nav.children[2].hidden = !list.counters;
     }
     if (was || redrawn) { var strip = box.querySelector("section"); strip.scrollLeft = pageNo * (strip.clientWidth + 10); mark(); } // the same page as before
