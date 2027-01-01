@@ -148,7 +148,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   // Shown on the first screen. Change it with every publication.
-  var PAGE = "2027-01-01 15:40", script = "";
+  var PAGE = "2027-01-01 15:41", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   var ready = /^[\w-]{20,}$/.test(dep);
@@ -548,7 +548,7 @@
   var pastAt = "", old = load("old", null);
   function showPast() { pastAt = ""; $("past").hidden = false; drawPast(true); loadPast(); }
   async function loadPast() {
-    try { var d = await call({ past: true }); if (d.past && d.past.rows) { old = d.past; store("old", old); if (!$("past").hidden) drawPast(); } } catch (e) { /* the one on the phone */ }
+    try { var d = await call({ past: true }); if (d.past && d.past.rows) { old = d.past; store("old", old); list.past = []; store("list", list); /* newer than the days in the list */ if (!$("past").hidden) drawPast(); } } catch (e) { /* the one on the phone */ }
   }
   function drawPast(top) {
     var box = $("past"), names = counters().map(function (c) { return c[0]; }), now = distNow(), of = {}, sums = {}, bar = el("nav"), up = box.scrollTop; box.textContent = "";
