@@ -148,7 +148,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   // Shown on the first screen. Change it with every publication.
-  var PAGE = "2026-12-31 22:07", script = "";
+  var PAGE = "2027-01-01 00:30", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   var ready = /^[\w-]{20,}$/.test(dep);
@@ -284,6 +284,22 @@
     if (!store("taps", taps)) problem = "Phone storage is full";
     latest = null; offerUndo(false); state(); clearTimeout(tapTimer); tapTimer = setTimeout(function () { if (begin) sync(false); else sendTaps(); }, 1000);
   }
+  // + or − held for a moment: one token more or less without a scan, only the number. The tap
+  // that ends it opens no camera. A finger that slides to the next page counts nothing
+  function held(row, button, name, n) {
+    var timer = 0, done = false, x = 0, y = 0;
+    button.addEventListener("pointerdown", function (e) {
+      done = false; x = e.clientX; y = e.clientY; clearTimeout(timer);
+      timer = setTimeout(function () {
+        if (!atHome() || asking || (n < 0 && !inCat(name))) return;
+        done = true; tapCount(name, n); beep(n > 0 ? 880 : 330);
+        row.animate([{ filter: "brightness(1.9)" }, { filter: "brightness(1)" }], 600);
+      }, 600);
+    });
+    button.addEventListener("pointermove", function (e) { if (Math.abs(e.clientX - x) + Math.abs(e.clientY - y) > 15) clearTimeout(timer); });
+    ["pointerup", "pointercancel", "pointerleave"].forEach(function (t) { button.addEventListener(t, function () { clearTimeout(timer); setTimeout(function () { done = false; }, 400); }); });
+    row.addEventListener("click", function (e) { if (done && e.target === button) { done = false; e.stopPropagation(); e.preventDefault(); } }, true);
+  }
   async function sendTaps() {
     if (sendingTaps || !taps.length || begin || !key || !ready) return; // first the start of the distribution
     sendingTaps = true;
@@ -398,7 +414,7 @@
         label.append(el("b"));
         // A double tap on the name or the number is the same as +
         var tapped1 = 0; label.onclick = function (e) { if (e.timeStamp - tapped1 < 350) { tapped1 = 0; more.click(); } else tapped1 = e.timeStamp; };
-        row.style.background = colorOf(all[i]); row.append(less, label, more); of[i].page.append(row); if (of[i].wide) row.className = "wide";
+        row.style.background = colorOf(all[i]); row.append(less, label, more); if (scan) { held(row, less, name, -1); held(row, more, name, 1); } of[i].page.append(row); if (of[i].wide) row.className = "wide";
       });
       nav.append(el("button", "New distribution", function () { $("zero").onclick(); }), el("button", "History", showPast), el("button", "Counters", showCounters), el("button", "", function () { $("toname").onclick(); }));
       // Each phone has its own layout. The menu stays open: the change is seen behind it
