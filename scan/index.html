@@ -40,9 +40,9 @@
   #home > .sum { flex: 0 0 70px } #home small { width: 19%; padding: 4px; align-self: center; text-align: center; font-size: 12px; line-height: 1.15 } #home small.warn { background: #9a4d00; color: #fff; border-radius: 8px } #home b { font-size: 38px; font-weight: 500; line-height: 1.1 }
   #home span { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; line-height: 1.1; white-space: nowrap; font-size: 17px }
   #home div button { width: 19%; border: 0; background: none; font-size: 46px; font-weight: 300; line-height: 1; touch-action: manipulation; -webkit-user-select: none; user-select: none } #home div button:active { background: rgba(0,0,0,.35) } #home div button:disabled { opacity: .4 }
-  #home > .sum button { background: none; font-size: 30px } #home > nav { position: absolute; right: 10px; top: calc(80px + env(safe-area-inset-top)); width: 250px; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 14px; background: #222; box-shadow: 0 6px 30px #000; font-size: 13px; color: #aaa; text-align: center } #home > nav button { color: #fff } #home > nav button, #past > button { flex: 1; min-height: 44px; border: 1px solid #777; border-radius: 12px; background: none; font-size: 15px }
+  #home > .sum button { background: none; font-size: 30px } #home > nav { position: fixed; inset: 0; z-index: 3; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: calc(12px + env(safe-area-inset-top)) 14px calc(14px + env(safe-area-inset-bottom)); background: #111; font-size: 15px; color: #aaa; text-align: center } #home > nav button, #past > button { flex: 1; min-height: 44px; border: 1px solid #777; border-radius: 12px; background: none; font-size: 15px } #home > nav button { flex: 1 0 auto; min-height: 50px; max-height: 64px; color: #fff; font-size: 18px } #home > nav span { order: 1; flex: 0 0 auto; padding: 4px 0 0 } #home > nav p { order: 1 } #home > nav > div { order: 2 } #home > nav .shut { order: -1; margin-bottom: 8px; background: #fff; color: #111 }
   #past { position: fixed; z-index: 2 } #past > button { flex: 0 0 50px } #past div { border-bottom: 1px solid #333; padding: 10px 6px } #past p { display: flex; justify-content: space-between; font-size: 20px } #past nav { position: sticky; top: 0; display: flex; gap: 10px; flex: 0 0 auto; background: #111; z-index: 1 } #past nav button { flex: 1; min-height: 50px; border: 1px solid #777; border-radius: 12px; background: none; font-size: 15px } #past h2 { font-size: 24px; padding: 8px 6px 0 } #past .open { flex: 0 0 auto; min-height: 0; border: 0; border-bottom: 1px solid #333; border-radius: 0; padding: 10px 6px; text-align: left } #past .open b::after { content: " \203A"; color: #999 } #past small { display: block; color: #bbb; font-size: 15px; font-weight: 400 }
-  #home nav p { display: flex; gap: 6px } #home nav p button { flex: 1; min-height: 44px; border: 1px solid #777; border-radius: 12px; background: none; color: #fff; font-size: 15px } #home nav p button.on { background: #fff; color: #111; border-color: #fff }
+  #home nav p { display: flex; flex: 0 0 auto; gap: 6px } #home nav p button { flex: 1; min-height: 50px; border: 1px solid #777; border-radius: 12px; background: none; color: #fff; font-size: 15px } #home nav p button.on { background: #fff; color: #111; border-color: #fff }
   /* A long press selects nothing, a double tap does not zoom */
   #home, #home * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation }
   /* More counters than fit on a screen: slide to the next page */
@@ -148,7 +148,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   // Shown on the first screen. Change it with every publication.
-  var PAGE = "2027-01-01 19:10", script = "";
+  var PAGE = "2027-01-01 19:30", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   // Only on the test page: another sheet, chosen in the menu, instead of the one of the link
@@ -397,7 +397,8 @@
       drawn = looks; box.textContent = "";
       var sum = el("div"), label = el("span", "total"), menu = el("button", "\u2630", function () { nav.hidden = !nav.hidden; nav.lastChild.textContent = $("about").textContent; });
       var nav = el("nav"); nav.hidden = true; menu.setAttribute("aria-label", "Menu");
-      box.onclick = function (e) { if (e.target !== menu) nav.hidden = true; };
+      // The menu covers the screen: every button closes it, a tap between the buttons does not
+      box.onclick = function (e) { if (e.target !== menu && e.target.tagName === "BUTTON") nav.hidden = true; };
       // With the menu open a tap beside it only closes the menu: no camera, nothing counted
       if (!menuGuard) document.addEventListener("click", menuGuard = function (e) {
         var open = box.querySelector("nav");
@@ -422,7 +423,7 @@
         row.style.background = colorOf(all[i]); row.append(less, label, more); if (scan) { held(row, less, name, -1); held(row, more, name, 1); } of[i].page.append(row); if (of[i].wide) row.className = "wide";
       });
       nav.append(el("button", "New distribution", function () { $("zero").onclick(); }), el("button", "History", showPast), el("button", "Counters", showCounters), el("button", "", function () { $("toname").onclick(); }));
-      // Each phone has its own layout. The menu stays open: the change is seen behind it
+      // Each phone has its own layout. The menu stays open: the change is seen after Close
       var pick = function (title, texts, on, act) {
         var line = el("p"); texts.forEach(function (t, i) { var b = el("button", t, function (e) { e.stopPropagation(); act(i); store("cards", cards); store("most", most); state(); box.querySelector("nav").hidden = false; box.querySelector("nav").lastChild.textContent = $("about").textContent; }); if (i === on) b.className = "on"; line.append(b); });
         nav.append(el("span", title), line);
@@ -432,7 +433,7 @@
       nav.append(el("button", "Old token not used", function () { openCat("Old token not used", true, true); })); nav.lastChild.id = "unused";
       nav.append(el("button", "Undo new distribution", dropStart)); nav.lastChild.id = "drop";
       if (CHOOSE) nav.append(el("button", "Change sheet", showSheet));
-      nav.append(el("button", "Update app", function (e) { e.stopPropagation(); update(nav.lastChild); }), el("div")); box.append(nav);
+      nav.append(el("button", "Update app", function (e) { e.stopPropagation(); update(nav.lastChild); }), el("button", "Close"), el("div")); nav.lastChild.previousSibling.className = "shut"; box.append(nav);
       nav.children[2].hidden = !list.counters;
     }
     $("unused").hidden = !list.giveBack;
