@@ -148,7 +148,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   // Shown on the first screen. Change it with every publication.
-  var PAGE = "2027-01-01 17:50", script = "";
+  var PAGE = "2027-01-01 18:20", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   // Only on the test page: another sheet, chosen in the menu, instead of the one of the link
@@ -1293,8 +1293,15 @@
     });
   }, 1000);
   // Until it opens: say so. Safari can hold the camera back without asking or telling anything
-  var cam = "", camTurn = 0;
+  var cam = "", camTurn = 0, denied = false, again = null;
+  // After a "no" the iPhone asks again only when the page is loaded again. The same counter opens
+  // by itself then; everything not sent yet is kept on the phone.
+  function loadAgain() {
+    try { sessionStorage.setItem("again", JSON.stringify([cat, away])); } catch (e) { /* only back to the first screen */ }
+    location.reload();
+  }
   async function start() {
+    if (denied) { loadAgain(); return; }
     state(); if (asking) return; // one of the two buttons first
     if (!navigator.mediaDevices) { show("bad", "", "No camera here", "Open this page in Safari."); return; }
     var turn = ++camTurn, slow = setTimeout(function () {
@@ -1307,11 +1314,14 @@
       try { await openCamera(); } finally { clearTimeout(slow); if (turn === camTurn) { cam = ""; state(); } }
       if (tally() && !cat) { stop(); state(); return; } // Back was faster than the camera
       if ($("big").textContent === "Paused") show("", "", "Ready", "Hold a badge in the square.");
-      $("start").hidden = true; paused = false; active = performance.now(); loop(++session);
+      $("start").hidden = true; paused = false; again = null; active = performance.now(); loop(++session);
       if (!cat || Date.now() - listAt > 60000) sync(true); // it starts for every person: not the whole list each time
       if (navigator.wakeLock) navigator.wakeLock.request("screen").then(function (w) { if ($("start").hidden) awake = w; else w.release(); }).catch(function () {});
     } catch (e) {
-      show("bad", "", "Camera did not open", e.name === "NotAllowedError" ? "The phone does not allow the camera. Close this page completely, open it again and tap Allow. If it does not ask: Settings, Apps, Safari, Camera, Allow." : e.message);
+      // Not after the page has just done it by itself: then the next tap asks directly
+      if (e.name === "NotAllowedError" && !again) { denied = true; cam = "Tap here to try again\n\nThen tap Allow when the phone asks"; state(); }
+      again = null;
+      show("bad", "", "Camera did not open", e.name === "NotAllowedError" ? "The phone does not allow the camera. If it does not ask: close this page completely and open it again, or Settings, Apps, Safari, Camera, Allow." : e.message);
     }
   }
   $("torch").onclick = function () { light = !light; track.applyConstraints({ advanced: [{ torch: light }] }).catch(function () { $("torch").hidden = true; }); };
@@ -1356,6 +1366,8 @@
 
   if (ready) { $("start").onclick = start; state(); lookNewer(); if (key) sync(true); else ask(); }
   else { document.body.className = ""; $("start").textContent = "Open this page with your link."; $("state").textContent = "Not connected"; $("search").hidden = true; }
+  try { again = JSON.parse(sessionStorage.getItem("again")); sessionStorage.removeItem("again"); } catch (e) { /* no storage */ }
+  if (ready && key && again && shown().some(function (c) { return c[0] === again[0] && c[2]; })) openCat(again[0], again[1]); else again = null;
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function () {});
 })();
 </script>
