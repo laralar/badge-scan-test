@@ -148,11 +148,15 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   // Shown on the first screen. Change it with every publication.
-  var PAGE = "2027-01-01 15:41", script = "";
+  var PAGE = "2027-01-01 16:58", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
+  // Only on the test page: another sheet, chosen in the menu, instead of the one of the link
+  var CHOOSE = true, linked = dep, CHOSEN = "sheet." + linked.slice(-16);
+  if (CHOOSE) try { dep = localStorage.getItem(CHOSEN) || dep; } catch (e) { /* no storage */ }
   var ready = /^[\w-]{20,}$/.test(dep);
-  var API = "https://script.google.com/macros/s/" + dep + "/exec";
+  function apiOf(dep) { return "https://script.google.com/macros/s/" + dep + "/exec"; }
+  var API = apiOf(dep);
   var SIZE = 640, GONE_MS = 600, AGAIN_MS = 1500, LATE_MS = 60000, REFRESH_MS = 180000, IDLE_MS = 30000, OPEN_MS = 120000;
   var video = $("v"), canvas = document.createElement("canvas"), ctx = canvas.getContext("2d", { willReadFrequently: true });
   var stream, track, audio, session = 0, light = false, current = null, lastSeen = 0, active = 0, awake = null;
@@ -179,7 +183,7 @@
   var COLORS = ["#8e7557", "#97c86d", "#fac255", "#cfc482", "#ce5950", "#8e7557", "#7f9fd0", "#5fb3a8"];
   // To choose from: these, and the ones of the counter app. No pink: that is the total
   var PALETTE = COLORS.filter(function (c, i) { return COLORS.indexOf(c) === i; }).concat("#e53935", "#8e24aa", "#5e35b1", "#3949ab", "#1e88e5", "#00acc1", "#00897b", "#43a047", "#fb8c00", "#583300", "#546e7a");
-  key = link.get("k") || load("key", "");
+  key = (dep === linked && link.get("k")) || load("key", "");
   function index() { byId = {}; list.people.forEach(function (p) { byId[p[0]] = p; }); }
   script = String(load("script", "")); versions();
   index();
@@ -424,6 +428,7 @@
       };
       if (names.length > 2) pick("Layout", ["Lines", "Cards"], cards, function (i) { cards = i; });
       if (names.length > 4) pick("Most on a page", ["4", "6", "8"], [4, 6, 8].indexOf(most[cards]), function (i) { most[cards] = [4, 6, 8][i]; });
+      if (CHOOSE) nav.append(el("button", "Change sheet", showSheet));
       nav.append(el("button", "Update app", function (e) { e.stopPropagation(); update(nav.lastChild); }), el("div")); box.append(nav);
       nav.children[2].hidden = !list.counters;
     }
@@ -434,6 +439,40 @@
     var note = box.querySelector("small"), n = waiting();
     note.textContent = blind || problem || (n ? n + " to send" : last.hidden ? "" : kept.length + (kept.length > 1 ? " photos" : " photo") + " to name");
     note.className = blind || problem || (n && Date.now() - waitSince > 4000) ? "warn" : "";
+  }
+  // ---- Change sheet (test page only). Each sheet keeps its own memory on the phone, so nothing may
+  // be waiting: it would stay behind. The new sheet has to answer first.
+  function showSheet() {
+    var box = $("edit"), at = el("input"), code = el("input"), said = el("div"), use = el("button"), found = ""; box.textContent = "";
+    at.type = code.type = "text"; at.placeholder = "Deployment ID or web app URL"; code.placeholder = "Access code"; code.value = key;
+    at.setAttribute("aria-label", at.placeholder); code.setAttribute("aria-label", code.placeholder); at.autocomplete = code.autocomplete = "off"; at.spellcheck = code.spellcheck = false; at.autocapitalize = "off";
+    said.setAttribute("role", "status"); use.hidden = true;
+    function busyWith() { var n = waiting(); return n ? n + " not sent to the sheet yet. Please wait until everything is sent." : ""; }
+    function go(id, k) {
+      said.textContent = busyWith(); if (said.textContent) return;
+      try {
+        if (k) localStorage.setItem("scan." + id.slice(-16) + ".key", JSON.stringify(k));
+        if (id === linked) localStorage.removeItem(CHOSEN); else localStorage.setItem(CHOSEN, id);
+      } catch (e) { said.textContent = "This phone does not keep it."; return; }
+      location.reload();
+    }
+    at.oninput = code.oninput = function () { use.hidden = true; said.textContent = ""; };
+    var check = el("button", "Check", async function () {
+      var m = /^(?:https:\/\/script\.google\.com\/macros\/s\/)?(AKfy[\w-]{20,200})(?:\/exec)?$/.exec(at.value.trim()), k = code.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+      use.hidden = true;
+      if (!m) { said.textContent = "This is not a Deployment ID or web app URL (Apps Script: Deploy, Manage deployments)."; return; }
+      said.textContent = "Checking"; check.disabled = true;
+      try {
+        var d = await (await fetch(apiOf(m[1]), { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ key: k, scans: [], undo: [] }) })).json();
+        if (!d.ok) said.textContent = d.error === "wrong code" ? "This sheet has another access code." : "The sheet has a problem.";
+        else { said.textContent = "Found: " + (d.sheet || d.icon || "a sheet") + "\nScript " + (d.version || ""); use.textContent = "Use this sheet"; use.onclick = function () { go(m[1], k); }; use.hidden = false; }
+      } catch (e) { said.textContent = "No answer. Is it deployed as a web app, for anyone?"; }
+      check.disabled = false;
+    });
+    said.style.whiteSpace = "pre-line";
+    box.append(el("button", "Close", function () { box.hidden = true; }), el("h2", "Change sheet"), el("small", "Now: " + (load("sheet", "") || load("icon", "") || "the sheet of the link") + (dep === linked ? "" : " (chosen here)")), at, code, check, said, use);
+    if (dep !== linked) box.append(el("button", "Back to the sheet of the link", function () { go(linked, ""); }));
+    box.hidden = false;
   }
   // ---- Counters: a new one, another name or colour, with or without scanning, archived.
   // It is changed in the sheet, for all phones, so only with a connection.
@@ -651,6 +690,7 @@
   function versions() { $("about").textContent = "Page " + PAGE + (script ? " \u00b7 Script " + script : ""); }
   function counted(d, other) {
     if (d.version && d.version !== script) { script = String(d.version).slice(0, 16); store("script", script); versions(); }
+    if (d.sheet) store("sheet", d.sheet);
     if (d.icon && d.icon !== load("icon", "")) { store("icon", d.icon); iconName(d.icon); }
     if (begin && d.started === begin.at) { begin = null; store("begin", begin); }
     if (d.counters && tally()) setCounters(d.counters);
