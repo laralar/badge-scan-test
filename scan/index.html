@@ -148,7 +148,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   // Shown on the first screen. Change it with every publication.
-  var PAGE = "2027-01-01 15:00", script = "";
+  var PAGE = "2027-01-01 15:40", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   var ready = /^[\w-]{20,}$/.test(dep);
@@ -275,11 +275,11 @@
   }
   function shownNames(all) { return all.filter(function (c) { return !c[3]; }).map(function (c) { return c[0]; }); }
   // A counter without scanning: one more or one less at once. Quick taps go to the sheet together
-  function tapCount(name, n) {
+  function tapCount(name, n, alone) { // alone: a line of its own in the sheet
     if (asking || (n < 0 && !inCat(name))) return;
     if (n > 0) token();
-    var now = stamp(new Date()), t = taps.filter(function (x) { return x.cat === name && !x.sent && startAt(x.time) === startAt(now) && dayOf(x.time) === dayOf(now); })[0];
-    if (t) t.n += n; else taps.push({ id: "t-" + newId(), time: now, cat: name, n: n });
+    var now = stamp(new Date()), t = taps.filter(function (x) { return !alone && !x.alone && x.cat === name && !x.sent && startAt(x.time) === startAt(now) && dayOf(x.time) === dayOf(now); })[0];
+    if (t) t.n += n; else taps.push({ id: "t-" + newId(), time: now, cat: name, n: n, alone: alone ? 1 : undefined });
     taps = taps.filter(function (x) { return x.n || x.sent; });
     if (!store("taps", taps)) problem = "Phone storage is full";
     latest = null; offerUndo(false); state(); clearTimeout(tapTimer); tapTimer = setTimeout(function () { if (begin) sync(false); else sendTaps(); }, 1000);
@@ -292,7 +292,7 @@
       done = false; x = e.clientX; y = e.clientY; clearTimeout(timer);
       timer = setTimeout(function () {
         if (!atHome() || asking || (n < 0 && !inCat(name))) return;
-        done = true; tapCount(name, n); beep(n > 0 ? 880 : 330);
+        done = true; tapCount(name, n, true); beep(n > 0 ? 880 : 330);
         row.animate([{ filter: "brightness(1.9)" }, { filter: "brightness(1)" }], 600);
       }, 600);
     });
