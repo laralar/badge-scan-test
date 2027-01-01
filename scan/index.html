@@ -148,7 +148,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   // Shown on the first screen. Change it with every publication.
-  var PAGE = "2027-01-01 17:30", script = "";
+  var PAGE = "2027-01-01 17:50", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   // Only on the test page: another sheet, chosen in the menu, instead of the one of the link
@@ -703,6 +703,7 @@
     $("cont").hidden = !which; $("cont").textContent = "Continue " + dayName(day);
     $("zero").hidden = !which && (!given || !(total || next));
     ["photo", "ret", "search"].forEach(function (b) { $(b).disabled = asking; });
+    if (cam && !which) $("start").textContent = cam;
     $("zero").textContent = next ? "New distribution: " + dayName(now) : "New distribution: count from 0 (now " + total + ")";
   }
   // Two answers at the same time may come in the wrong order: ask once more
@@ -1291,19 +1292,26 @@
       if (mySession !== session && !$("start").hidden && stream) stream.getTracks().forEach(function (t) { t.stop(); }); // too late: paused meanwhile
     });
   }, 1000);
+  // Until it opens: say so. Safari can hold the camera back without asking or telling anything
+  var cam = "", camTurn = 0;
   async function start() {
     state(); if (asking) return; // one of the two buttons first
     if (!navigator.mediaDevices) { show("bad", "", "No camera here", "Open this page in Safari."); return; }
+    var turn = ++camTurn, slow = setTimeout(function () {
+      if (turn !== camTurn) return;
+      cam = "The camera is not opening\n\nIf the phone asks for the camera, tap Allow.\nIf not, close this page completely and open it again.\n\nTap here to try once more"; state();
+    }, 5000);
+    cam = "Opening the camera\u2026"; state();
     try {
       audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume();
-      await openCamera();
+      try { await openCamera(); } finally { clearTimeout(slow); if (turn === camTurn) { cam = ""; state(); } }
       if (tally() && !cat) { stop(); state(); return; } // Back was faster than the camera
       if ($("big").textContent === "Paused") show("", "", "Ready", "Hold a badge in the square.");
       $("start").hidden = true; paused = false; active = performance.now(); loop(++session);
       if (!cat || Date.now() - listAt > 60000) sync(true); // it starts for every person: not the whole list each time
       if (navigator.wakeLock) navigator.wakeLock.request("screen").then(function (w) { if ($("start").hidden) awake = w; else w.release(); }).catch(function () {});
     } catch (e) {
-      show("bad", "", "Camera did not open", e.name === "NotAllowedError" ? "Allow the camera for this page, then tap again." : e.message);
+      show("bad", "", "Camera did not open", e.name === "NotAllowedError" ? "The phone does not allow the camera. Close this page completely, open it again and tap Allow. If it does not ask: Settings, Apps, Safari, Camera, Allow." : e.message);
     }
   }
   $("torch").onclick = function () { light = !light; track.applyConstraints({ advanced: [{ torch: light }] }).catch(function () { $("torch").hidden = true; }); };
