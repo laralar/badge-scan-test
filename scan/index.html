@@ -41,7 +41,7 @@
   #home span { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; line-height: 1.1; white-space: nowrap; font-size: 17px }
   #home div button { width: 19%; border: 0; background: none; font-size: 46px; font-weight: 300; line-height: 1; touch-action: manipulation; -webkit-user-select: none; user-select: none } #home div button:active { background: rgba(0,0,0,.35) } #home div button:disabled { opacity: .4 }
   #home > .sum button { background: none; font-size: 30px } #home > nav { position: absolute; right: 10px; top: calc(80px + env(safe-area-inset-top)); width: 250px; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 14px; background: #222; box-shadow: 0 6px 30px #000; font-size: 13px; color: #aaa; text-align: center } #home > nav button { color: #fff } #home > nav button, #past > button { flex: 1; min-height: 44px; border: 1px solid #777; border-radius: 12px; background: none; font-size: 15px }
-  #past { position: fixed; z-index: 2 } #past > button { flex: 0 0 50px } #past div { border-bottom: 1px solid #333; padding: 10px 6px } #past p { display: flex; justify-content: space-between; font-size: 20px } #past small { display: block; color: #bbb; font-size: 15px; font-weight: 400 }
+  #past { position: fixed; z-index: 2 } #past > button { flex: 0 0 50px } #past div { border-bottom: 1px solid #333; padding: 10px 6px } #past p { display: flex; justify-content: space-between; font-size: 20px } #past nav { position: sticky; top: 0; display: flex; gap: 10px; flex: 0 0 auto; background: #111; z-index: 1 } #past nav button { flex: 1; min-height: 50px; border: 1px solid #777; border-radius: 12px; background: none; font-size: 15px } #past h2 { font-size: 24px; padding: 8px 6px 0 } #past .open { flex: 0 0 auto; min-height: 0; border: 0; border-bottom: 1px solid #333; border-radius: 0; padding: 10px 6px; text-align: left } #past .open b::after { content: " \203A"; color: #999 } #past small { display: block; color: #bbb; font-size: 15px; font-weight: 400 }
   #home nav p { display: flex; gap: 6px } #home nav p button { flex: 1; min-height: 44px; border: 1px solid #777; border-radius: 12px; background: none; color: #fff; font-size: 15px } #home nav p button.on { background: #fff; color: #111; border-color: #fff }
   /* A long press selects nothing, a double tap does not zoom */
   #home, #home * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation }
@@ -148,7 +148,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   // Shown on the first screen. Change it with every publication.
-  var PAGE = "2027-01-01 00:30", script = "";
+  var PAGE = "2027-01-01 15:00", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   var ready = /^[\w-]{20,}$/.test(dep);
@@ -543,19 +543,45 @@
     box.scrollTop = 0; if (!c) name.focus();
   }
   // Every distribution, the newest first; the one going on with what is not sent yet
-  function showPast() {
-    var box = $("past"), names = counters().map(function (c) { return c[0]; }), now = distNow(), days = {}; box.textContent = "";
-    var rows = [[now, totalNow(), names.map(inCat)]].concat((list.past || []).filter(function (r) { return r[0] !== now; }));
-    rows.forEach(function (r) { var d = r[0].slice(0, 10); days[d] = (days[d] || 0) + 1; });
-    box.append(el("button", "Close", function () { box.hidden = true; }));
-    rows.forEach(function (r) {
-      var row = el("div"), top = el("p"), d = r[0].slice(0, 10);
-      top.append(el("span", dayName(d) + " " + d.slice(0, 4) + (days[d] > 1 && r[0].length > 10 ? ", " + r[0].slice(11, 16) : "")), el("b", r[1]));
-      row.append(top); names.forEach(function (name, i) { if (r[2][i]) row.append(el("small", name + ": " + r[2][i])); });
-      box.append(row);
-    });
-    box.hidden = false; box.scrollTop = 0;
+  // The years; a tap opens the months of a year, then the days of a month. The sheet sends all
+  // of it when the history is opened; until then, and without a connection, what the phone had
+  var pastAt = "", old = load("old", null);
+  function showPast() { pastAt = ""; $("past").hidden = false; drawPast(true); loadPast(); }
+  async function loadPast() {
+    try { var d = await call({ past: true }); if (d.past && d.past.rows) { old = d.past; store("old", old); if (!$("past").hidden) drawPast(); } } catch (e) { /* the one on the phone */ }
   }
+  function drawPast(top) {
+    var box = $("past"), names = counters().map(function (c) { return c[0]; }), now = distNow(), of = {}, sums = {}, bar = el("nav"), up = box.scrollTop; box.textContent = "";
+    function add(names, r) { var n = {}; names.forEach(function (name, i) { if (r[2][i]) n[name] = r[2][i]; }); of[r[0]] = { total: r[1], n: n }; }
+    if (old) old.rows.forEach(function (r) { add(old.names, r); });
+    (list.past || []).forEach(function (r) { add(names, r); }); add(names, [now, totalNow(), names.map(inCat)]);
+    var keys = Object.keys(of).sort().reverse(), days = {}, size = pastAt.length === 4 ? 7 : 4;
+    if (old) old.names.forEach(function (n) { if (names.indexOf(n) < 0) names.push(n); });
+    keys.forEach(function (k) { var d = k.slice(0, 10); days[d] = (days[d] || 0) + 1; });
+    function line(title, o, open) {
+      var row = el(open ? "button" : "div"), p = el("p");
+      p.append(el("span", title), el("b", o.total)); row.append(p);
+      names.forEach(function (name) { if (o.n[name]) row.append(el("small", name + ": " + o.n[name])); });
+      if (open) { row.className = "open"; row.onclick = function () { pastAt = open; drawPast(true); }; }
+      box.append(row);
+    }
+    function dayLine(k) { var d = k.slice(0, 10); line(dayName(d) + " " + d.slice(0, 4) + (days[d] > 1 && k.length > 10 ? ", " + k.slice(11, 16) : ""), of[k]); }
+    if (pastAt) bar.append(el("button", "\u2039 " + (size === 7 ? "Years" : pastAt.slice(0, 4)), function () { pastAt = size === 7 ? "" : pastAt.slice(0, 4); drawPast(true); }));
+    bar.append(el("button", "Close", function () { box.hidden = true; })); box.append(bar);
+    if (pastAt) box.append(el("h2", size === 7 ? pastAt : monthName(pastAt)));
+    if (pastAt.length === 7) keys.forEach(function (k) { if (k.slice(0, 7) === pastAt) dayLine(k); });
+    else {
+      if (!pastAt) dayLine(now);
+      keys.forEach(function (k) {
+        if (k.slice(0, pastAt.length) !== pastAt) return;
+        var s = k.slice(0, size), sum = sums[s] = sums[s] || { total: 0, n: {} };
+        sum.total += of[k].total; Object.keys(of[k].n).forEach(function (n) { sum.n[n] = (sum.n[n] || 0) + of[k].n[n]; });
+      });
+      Object.keys(sums).sort().reverse().forEach(function (s) { line(size === 7 ? monthName(s) : s, sums[s], s); });
+    }
+    box.scrollTop = top ? 0 : up;
+  }
+  function monthName(s) { return ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][+s.slice(5, 7) - 1] + " " + s.slice(0, 4); }
   $("back").onclick = function () {
     if (retDone && $("no").hidden) { $("yes").onclick(); return; } // only something to read: the same as OK
     if (retNo) cancel(); // a question not answered: no token
