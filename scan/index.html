@@ -148,7 +148,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   // Shown on the first screen. Change it with every publication.
-  var PAGE = "2027-01-01 19:30", script = "";
+  var PAGE = "2027-01-01 19:45", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   // Only on the test page: another sheet, chosen in the menu, instead of the one of the link
@@ -430,7 +430,7 @@
       };
       if (names.length > 2) pick("Layout", ["Lines", "Cards"], cards, function (i) { cards = i; });
       if (names.length > 4) pick("Most on a page", ["4", "6", "8"], [4, 6, 8].indexOf(most[cards]), function (i) { most[cards] = [4, 6, 8][i]; });
-      nav.append(el("button", "Old token not used", function () { openCat("Old token not used", true, true); })); nav.lastChild.id = "unused";
+      nav.append(el("button", "Return old token", function () { openCat("Return old token", true, true); })); nav.lastChild.id = "unused";
       nav.append(el("button", "Undo new distribution", dropStart)); nav.lastChild.id = "drop";
       if (CHOOSE) nav.append(el("button", "Change sheet", showSheet));
       nav.append(el("button", "Update app", function (e) { e.stopPropagation(); update(nav.lastChild); }), el("button", "Close"), el("div")); nav.lastChild.previousSibling.className = "shut"; box.append(nav);
@@ -995,11 +995,11 @@
         goHome(); state(); sendBacks();
       }
       if (oldOnly && last) {
-        show("ret", "Old token not used", name, info, "Take back the token of " + dayName(last) + ", not used?");
+        show("ret", "Return old token", name, info, "Take back the token of " + dayName(last) + ", not used?");
         question("Yes, take it back", takeOld); return;
       }
       if (oldOnly) { endReturn(id); show("", "Nothing taken back", name, info, "No token in the last 4 distributions before today."); mustRead(); sync(true); return; }
-      if (away && day !== thisDay()) { endReturn(id); show("", "Nothing removed", name, info, "No token today.\n" + (day ? when(day) : "No visit recorded.") + (last ? "\nNot used? Menu, Old token not used." : "")); mustRead();
+      if (away && day !== thisDay()) { endReturn(id); show("", "Nothing removed", name, info, "No token today.\n" + (day ? when(day) : "No visit recorded.") + (last ? "\nNot used? Menu, Return old token." : "")); mustRead();
         sync(true); // given on another phone a moment ago? Then the next try knows it
         return; }
       show("ret", "Return token" + (own ? " \u00b7 " + own : ""), name, info, away ? (own === cat || !own ? "Remove the token of today?" : "This token was counted under " + own + ". Remove it there?") : "Remove the visit of " + dayName(day) + "?");
