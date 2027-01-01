@@ -148,7 +148,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   // Shown on the first screen. Change it with every publication.
-  var PAGE = "2027-01-01 18:45", script = "";
+  var PAGE = "2027-01-01 19:10", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   // Only on the test page: another sheet, chosen in the menu, instead of the one of the link
@@ -178,8 +178,8 @@
   var queue = load("queue", []), list = load("list", { people: [], last: {} }), mine = load("mine", {}), undos = load("undos", []), photos = load("photos", []), backs = load("backs", []), taps = load("taps", []), sendingTaps = false, tapTimer = 0, menuGuard = null, newer = false, newerAt = 0, showNumbers = function () {}, cards = load("cards", 0), most = load("most", [8, 8]), pageNo = 0, sendingBack = false, sendingPhoto = false, waitSince = 0;
   var latest = null, skip = null, busy = 0, hinted = false, about = null, given = load("given", null), begin = load("begin", null) || null, asking = false, paused = false, recount = false, ret = "", retDone = null, retNo = null, retTurn = 0, retWho = "", reads = {}, byId = {}, listAt = 0, sending = false, problem = "", blind = "";
   // Categories (list.tally, from the sheet): cat = the one whose scan page is open,
-  // away = opened with "-", cats = [distribution, { category: tokens }] from the sheet
-  var cat = "", away = false, cats = load("cats", null), catOf = load("catOf", {}), shots = load("shots", []), drawn = "", askedAt = 0, fading = 0;
+  // away = opened with "-", oldOnly = from the menu, for a token of an earlier day that was not used, cats = [distribution, { category: tokens }] from the sheet
+  var cat = "", away = false, oldOnly = false, cats = load("cats", null), catOf = load("catOf", {}), shots = load("shots", []), drawn = "", askedAt = 0, fading = 0;
   var COLORS = ["#8e7557", "#97c86d", "#fac255", "#cfc482", "#ce5950", "#8e7557", "#7f9fd0", "#5fb3a8"];
   // To choose from: these, and the ones of the counter app. No pink: that is the total
   var PALETTE = COLORS.filter(function (c, i) { return COLORS.indexOf(c) === i; }).concat("#e53935", "#8e24aa", "#5e35b1", "#3949ab", "#1e88e5", "#00acc1", "#00897b", "#43a047", "#fb8c00", "#583300", "#546e7a");
@@ -332,16 +332,17 @@
   $("shut").onclick = function () { $("panel").classList.add("gone", "now"); offerPhoto(null); };
   function goHome() {
     if (!tally()) return;
-    cat = ""; away = false;
+    cat = ""; away = oldOnly = false;
     if ($("start").hidden) stop(true); // read only on the scan page; the next token may come soon
     state();
   }
-  function openCat(name, minus) {
+  function openCat(name, minus, before) {
     if (asking) return;
-    cat = name; away = minus; hinted = false; busy = 0; current = null; ret = ""; retDone = retNo = null;
+    cat = name; away = minus; oldOnly = !!before; hinted = false; busy = 0; current = null; ret = ""; retDone = retNo = null;
     if (minus) {
       skip = null; ret = "scan";
-      show("ret", "Remove a token · " + name, "Scan the badge", "Of the person who gives the token back.");
+      if (before) show("ret", name, "Scan the badge", "Of the person who did not use the token. Today stays as it is.");
+      else show("ret", "Remove a token · " + name, "Scan the badge", "Of the person who gives the token back.");
     } else {
       // The badge of the person before may still be in view
       if (latest && latest.who && Date.now() - latest.at < 6000) skip = { who: latest.who, at: performance.now() };
@@ -428,11 +429,13 @@
       };
       if (names.length > 2) pick("Layout", ["Lines", "Cards"], cards, function (i) { cards = i; });
       if (names.length > 4) pick("Most on a page", ["4", "6", "8"], [4, 6, 8].indexOf(most[cards]), function (i) { most[cards] = [4, 6, 8][i]; });
+      nav.append(el("button", "Old token not used", function () { openCat("Old token not used", true, true); })); nav.lastChild.id = "unused";
       nav.append(el("button", "Undo new distribution", dropStart)); nav.lastChild.id = "drop";
       if (CHOOSE) nav.append(el("button", "Change sheet", showSheet));
       nav.append(el("button", "Update app", function (e) { e.stopPropagation(); update(nav.lastChild); }), el("div")); box.append(nav);
       nav.children[2].hidden = !list.counters;
     }
+    $("unused").hidden = !list.giveBack;
     $("drop").hidden = !list.dropStart || !!begin || !startAt(stamp(new Date()));
     if (was || redrawn) { var strip = box.querySelector("section"); strip.scrollLeft = pageNo * (strip.clientWidth + 10); mark(); } // the same page as before
     box.querySelectorAll("b").forEach(function (b, i) { b.textContent = i ? inCat(names[i - 1]) : total; });
@@ -651,7 +654,7 @@
     // What the sheet has counted, and what it does not know yet
     var total = totalNow();
     waitSince = n ? waitSince || Date.now() : 0;
-    $("count").textContent = (cat ? cat + ": " + inCat(cat) + " \u00b7 " : "") + (given ? "Tokens: " + total + " \u00b7 " : "") +
+    $("count").textContent = (cat && !oldOnly ? cat + ": " + inCat(cat) + " \u00b7 " : "") + (given ? "Tokens: " + total + " \u00b7 " : "") +
       (n ? "Don't close yet: " + n + " to send" : listAt ? "All sent" : (list.people || []).length ? "Updating the names, you can scan" : "Loading the names, please wait");
     if (ready && !$("start").hidden) firstScreen(total); else asking = false;
     drawHome(total); if (!$("edit").hidden) showNumbers();
@@ -983,8 +986,19 @@
     var name = nameOf(code, id), info = p ? [p[3], p[4] && "Room " + p[4]].filter(Boolean).join(" · ") : "";
     retWho = id;
     function ask(day, byHand) {
-      var own = away ? categoryOf(id) : "";
-      if (away && day !== thisDay()) { endReturn(id); show("", "Nothing removed", name, info, "No token today.\n" + (day ? when(day) : "No visit recorded.")); mustRead();
+      var own = away ? categoryOf(id) : "", last = away ? tokenBefore(id) : "";
+      function takeOld() { // today stays as it is
+        endReturn(id); dropDay(id, last); store("list", list); store("mine", mine);
+        backs.push({ id: id, day: last, name: name, cat: "", old: true }); store("backs", backs);
+        show("", "Token of " + dayName(last) + " taken back", name, info, "It no longer counts for that day.\nFor a token today tap +."); flash(); beep(330);
+        goHome(); state(); sendBacks();
+      }
+      if (oldOnly && last) {
+        show("ret", "Old token not used", name, info, "Take back the token of " + dayName(last) + ", not used?");
+        question("Yes, take it back", takeOld); return;
+      }
+      if (oldOnly) { endReturn(id); show("", "Nothing taken back", name, info, "No token in the last 4 distributions before today."); mustRead(); sync(true); return; }
+      if (away && day !== thisDay()) { endReturn(id); show("", "Nothing removed", name, info, "No token today.\n" + (day ? when(day) : "No visit recorded.") + (last ? "\nNot used? Menu, Old token not used." : "")); mustRead();
         sync(true); // given on another phone a moment ago? Then the next try knows it
         return; }
       show("ret", "Return token" + (own ? " \u00b7 " + own : ""), name, info, away ? (own === cat || !own ? "Remove the token of today?" : "This token was counted under " + own + ". Remove it there?") : "Remove the visit of " + dayName(day) + "?");
@@ -1018,9 +1032,17 @@
     }
     flash(); beep(660); look();
   }
+  // The last token before today, when it is from one of the 4 distributions before: it may come
+  // back not used. Nothing older: the sheet counts only the newest ones again
+  function tokenBefore(id) {
+    var today = thisDay(), day = dayOf(earlier(id, today)), days = (old ? old.rows : []).concat(list.past || []).map(function (r) { return r[0].slice(0, 10); });
+    days = days.filter(function (d, i) { return d < today && days.indexOf(d) === i; }).sort().slice(-4);
+    return days.indexOf(day) < 0 ? "" : day;
+  }
   // Take one day away on this phone; the sheet follows with sendBacks
   function dropDay(id, day) {
     if (dayOf(mine[id] || "") === day) delete mine[id];
+    if (day < thisDay() && list.before && list.before[id] === day) delete list.before[id];
     if (dayOf(list.last[id] || "") !== day) return;
     if (day === thisDay()) { forget(id); return; }
     delete list.last[id]; if (list.before) delete list.before[id];
@@ -1031,7 +1053,7 @@
     sendingBack = true;
     try {
       while (backs.length) {
-        var b = backs[0], now = (await call({ look: b.id })).day, note = "", done = null;
+        var b = backs[0], now = b.old ? b.day : (await call({ look: b.id })).day, note = "", done = null;
         if (backs[0] !== b) continue; // scanned again meanwhile: the visit counts after all
         // Another phone may have scanned the person since: never remove an older visit instead
         if (now > b.day) note = b.name + " was scanned again on " + dayName(now) + ", so nothing was removed. Please tap Return and scan the badge again.";
@@ -1195,7 +1217,7 @@
   // A worn or folded badge: after 3 seconds without a result offer a photo
   // The page of a category was opened for somebody: always a way without a badge
   function offerCat() {
-    if (!cat || !$("shot").hidden || about || checking || !list.photos || !video.videoWidth || !$("start").hidden || (away ? ret !== "scan" || !list.photoBack : ret)) return;
+    if (!cat || oldOnly || !$("shot").hidden || about || checking || !list.photos || !video.videoWidth || !$("start").hidden || (away ? ret !== "scan" || !list.photoBack : ret)) return;
     offerPhoto({ text: away ? "No badge? Take a photo" : "Can't read it? Photo of the front" });
   }
   function hint(seen, now) {
