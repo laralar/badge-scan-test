@@ -148,7 +148,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   // Shown on the first screen. Change it with every publication.
-  var PAGE = "2027-01-01 17:06", script = "";
+  var PAGE = "2027-01-01 17:30", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   // Only on the test page: another sheet, chosen in the menu, instead of the one of the link
@@ -428,10 +428,12 @@
       };
       if (names.length > 2) pick("Layout", ["Lines", "Cards"], cards, function (i) { cards = i; });
       if (names.length > 4) pick("Most on a page", ["4", "6", "8"], [4, 6, 8].indexOf(most[cards]), function (i) { most[cards] = [4, 6, 8][i]; });
+      nav.append(el("button", "Undo new distribution", dropStart)); nav.lastChild.id = "drop";
       if (CHOOSE) nav.append(el("button", "Change sheet", showSheet));
       nav.append(el("button", "Update app", function (e) { e.stopPropagation(); update(nav.lastChild); }), el("div")); box.append(nav);
       nav.children[2].hidden = !list.counters;
     }
+    $("drop").hidden = !list.dropStart || !!begin || !startAt(stamp(new Date()));
     if (was || redrawn) { var strip = box.querySelector("section"); strip.scrollLeft = pageNo * (strip.clientWidth + 10); mark(); } // the same page as before
     box.querySelectorAll("b").forEach(function (b, i) { b.textContent = i ? inCat(names[i - 1]) : total; });
     box.querySelectorAll("article button:first-child").forEach(function (b, i) { b.disabled = !inCat(names[i]); });
@@ -675,6 +677,20 @@
     newStart(false);
     state(); sync(false);
   };
+  // Started by mistake: the sheet takes the start away, its tokens count for the one before
+  async function dropStart() {
+    var now = stamp(new Date()), s = startAt(now), n = totalNow(), text = "", d;
+    if (!s || begin) return;
+    var was = (list.starts || []).filter(function (x) { return x < s && utc(s) - utc(x) < 20 * 3600000; }).sort().pop();
+    if (!confirm("Undo the distribution started " + dayName(s) + " at " + s.slice(11, 16) + ", on all phones?\n\nNo token is lost: " + (n === 1 ? "its 1 token counts" : "its " + n + " tokens count") + " for " + (was ? "the distribution started " + dayName(was) + " at " + was.slice(11, 16) : "the day") + ".")) return;
+    try { d = await call({ dropStart: s }); text = d.dropped; } catch (e) { text = "No connection. Please try again."; }
+    if (!text) {
+      list.past = (list.past || []).filter(function (r) { return r[0] !== s; }); store("list", list);
+      if (old) { old.rows = old.rows.filter(function (r) { return r[0] !== s; }); store("old", old); }
+      counted(d, true); state(); sync(true);
+    }
+    alert(text ? text + " Nothing has changed." : "Done. Tokens now: " + totalNow());
+  }
   $("cont").onclick = function () { store("lastAt", Date.now()); start(); };
   // The first screen: which day the tokens are for. After midnight and two hours
   // without a token nobody can know, except the person with the phone.
