@@ -148,7 +148,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   // Shown on the first screen. Change it with every publication.
-  var PAGE = "2027-01-01 16:58", script = "";
+  var PAGE = "2027-01-01 17:06", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   // Only on the test page: another sheet, chosen in the menu, instead of the one of the link
@@ -458,12 +458,15 @@
     }
     at.oninput = code.oninput = function () { use.hidden = true; said.textContent = ""; };
     var check = el("button", "Check", async function () {
-      var m = /^(?:https:\/\/script\.google\.com\/macros\/s\/)?(AKfy[\w-]{20,200})(?:\/exec)?$/.exec(at.value.trim()), k = code.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+      var m = /^(?:https:\/\/script\.google\.com\/macros\/s\/)?(AKfy[\w-]{20,200})(?:\/exec)?$/.exec(at.value.trim()), k = code.value.replace(/[^A-Za-z0-9]/g, "");
       use.hidden = true;
       if (!m) { said.textContent = "This is not a Deployment ID or web app URL (Apps Script: Deploy, Manage deployments)."; return; }
       said.textContent = "Checking"; check.disabled = true;
       try {
-        var d = await (await fetch(apiOf(m[1]), { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ key: k, scans: [], undo: [] }) })).json();
+        var tryCode = async function () { return (await fetch(apiOf(m[1]), { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ key: k, scans: [], undo: [] }) })).json(); };
+        // As it is first: the code of a test sheet can have small letters. Typed by hand they mean capitals
+        var d = await tryCode();
+        if (!d.ok && d.error === "wrong code" && k !== k.toUpperCase()) { k = k.toUpperCase(); d = await tryCode(); }
         if (!d.ok) said.textContent = d.error === "wrong code" ? "This sheet has another access code." : "The sheet has a problem.";
         else { said.textContent = "Found: " + (d.sheet || d.icon || "a sheet") + "\nScript " + (d.version || ""); use.textContent = "Use this sheet"; use.onclick = function () { go(m[1], k); }; use.hidden = false; }
       } catch (e) { said.textContent = "No answer. Is it deployed as a web app, for anyone?"; }
