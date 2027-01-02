@@ -150,7 +150,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   // Shown on the first screen. Change it with every publication.
-  var PAGE = "2027-01-02 13:44", script = "";
+  var PAGE = "2027-01-02 14:05", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   // Only on the test page: another sheet, chosen in the menu, instead of the one of the link
@@ -177,7 +177,7 @@
     if (link.get("n") !== name) { link.set("n", name); history.replaceState(null, "", location.pathname + location.search + "#" + link.toString().replace(/\+/g, "%20")); }
   }
   iconName(load("icon", "") || link.get("n"));
-  var queue = load("queue", []), list = load("list", { people: [], last: {} }), mine = load("mine", {}), undos = load("undos", []), photos = load("photos", []), backs = load("backs", []), taps = load("taps", []), sendingTaps = false, tapTimer = 0, menuGuard = null, newer = false, newerAt = 0, showNumbers = function () {}, cards = load("cards", 0), most = load("most", [8, 8]), pageNo = 0, sendingBack = false, sendingPhoto = false, waitSince = 0;
+  var queue = load("queue", []), list = load("list", { people: [], last: {} }), mine = load("mine", {}), undos = load("undos", []), photos = load("photos", []), backs = load("backs", []), taps = load("taps", []), sendingTaps = false, tapTimer = 0, menuGuard = null, newer = "", newerAt = 0, auto = load("auto", 0), showNumbers = function () {}, cards = load("cards", 0), most = load("most", [8, 8]), pageNo = 0, sendingBack = false, sendingPhoto = false, waitSince = 0;
   var latest = null, skip = null, busy = 0, hinted = false, about = null, given = load("given", null), begin = load("begin", null) || null, asking = false, paused = false, recount = false, ret = "", retDone = null, retNo = null, retTurn = 0, retWho = "", reads = {}, byId = {}, listAt = 0, sending = false, problem = "", blind = "";
   // Categories (list.tally, from the sheet): cat = the one whose scan page is open,
   // away = opened with "-", oldOnly = from the menu, for a token of an earlier day that was not used, cats = [distribution, { category: tokens }] from the sheet
@@ -375,22 +375,39 @@
     } catch (e) { note.textContent = "No connection. Please try again."; }
   }
   // When the page is opened, and when somebody comes back to it after a while: is there a newer
-  // one? It only asks, and only on the counters
+  // one? It asks, only on the counters; or loads it by itself when that is chosen in the menu
   async function lookNewer() {
     if (Date.now() - newerAt < 600000 || !navigator.onLine) return;
     newerAt = Date.now();
     try {
       var r = await fetch(location.pathname, { cache: "reload" }), found = /PAGE = "([^"]+)"/.exec(await r.text());
-      if (r.ok && found && found[1] > PAGE) { newer = true; state(); }
+      if (r.ok && found && found[1] > PAGE) { newer = found[1]; state(); renew(); }
     } catch (e) { newerAt = 0; }
   }
-  $("newer").children[1].onclick = function () { newer = false; state(); };
+  $("newer").children[1].onclick = function () { newer = ""; state(); };
   $("newer").children[2].onclick = function () { location.reload(); };
+  // By itself: not while somebody is doing something, so only on the counters, with nothing open
+  // and no tap for 10 seconds. What is not sent yet stays on the phone. Once for each version in 10
+  // minutes: an old copy on the way must not make it load again and again.
+  function renew() {
+    if (!auto || !newer || document.hidden || !navigator.onLine || sending || sendingPhoto) return;
+    if (active && performance.now() - active < 10000) return;
+    var nav = $("home").querySelector("nav");
+    if (!atHome() || (nav && !nav.hidden)) return;
+    if (!["edit", "past", "find", "names"].every(function (id) { return $(id).hidden; }) || !$("enter").hidden) return;
+    try {
+      var was = JSON.parse(sessionStorage.getItem("renewed") || "[]");
+      if (was[0] === newer && Date.now() - was[1] < 600000) return;
+      sessionStorage.setItem("renewed", JSON.stringify([newer, Date.now()]));
+    } catch (e) { return; } // without that memory it could go round in circles
+    location.reload();
+  }
+  setInterval(renew, 2000);
   function mark() { [].forEach.call($("home").querySelectorAll("footer button"), function (b, i) { b.className = i === pageNo ? "on" : ""; }); }
   function drawHome(total) {
-    var all = shown(), names = all.map(function (c) { return c[0]; }), box = $("home"), looks = JSON.stringify([all, all.map(colorOf), !!list.counters, cards, most]);
+    var all = shown(), names = all.map(function (c) { return c[0]; }), box = $("home"), looks = JSON.stringify([all, all.map(colorOf), !!list.counters, cards, most, auto]);
     var was = box.hidden;
-    box.hidden = !names.length || asking || !!cat || !key; $("newer").hidden = !newer || box.hidden;
+    box.hidden = !names.length || asking || !!cat || !key; $("newer").hidden = !newer || !!auto || box.hidden;
     $("back").hidden = !cat; if (names.length) $("ret").hidden = $("photo").hidden = true;
     document.body.classList.toggle("tally", !!names.length); document.body.classList.toggle("asks", !!cat && ret === "ask"); fade();
     if (box.hidden) return;
@@ -435,6 +452,7 @@
       nav.append(el("button", "Return old token", function () { openCat("Return old token", true, true); })); nav.lastChild.id = "unused";
       nav.append(el("button", "Undo new distribution", dropStart)); nav.lastChild.id = "drop";
       if (CHOOSE) nav.append(el("button", "Change sheet", showSheet));
+      pick("New version of this page", ["Ask first", "Load by itself"], auto, function (i) { auto = i; store("auto", auto); });
       nav.append(el("button", "Update app", function (e) { e.stopPropagation(); update(nav.lastChild); }), el("button", "Close"), el("div")); nav.lastChild.previousSibling.className = "shut"; box.append(nav);
       nav.children[2].hidden = !list.counters;
     }
