@@ -92,6 +92,8 @@
   #code { min-height: 56px; padding: 0 14px; border: 1px solid #777; border-radius: 12px; background: #222; font-size: 24px; text-transform: uppercase }
   #enter button { min-height: 56px; border: 0; border-radius: 12px; background: #0b6b35; font-weight: 600 }
   #shot { width: 100%; background: #fff; color: #1c4f9c } #yes { flex: 1 } #choice #yes { background: #fff; color: #5b2a86 } #panel.bad #choice #yes { color: #8c1d1d } #panel.again #choice #yes { color: #9a4d00 } #choice button { flex: 1 }
+  #edit .tone { display: flex; align-items: center; justify-content: space-between; min-height: 66px; border: 4px solid #111; font-size: 20px; color: #111 } #edit .tone.on { border-color: #fff } #edit .tone small { color: #111 }
+  #past b[style] { color: #111; border-radius: 10px; padding: 0 10px }
   #newer { display: flex; align-items: center; gap: 10px; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); background: #1c4f9c } #newer span { flex: 1; line-height: 1.2 }
   #newer button { min-height: 48px; padding: 0 14px; border: 1px solid #fff; border-radius: 12px; background: none; font-weight: 600 } #newer button + button { background: #fff; color: #1c4f9c }
   [hidden] { display: none !important }
@@ -150,7 +152,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   // Shown on the first screen. Change it with every publication.
-  var PAGE = "2027-01-02 14:05", script = "";
+  var PAGE = "2027-01-02 16:00", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   // Only on the test page: another sheet, chosen in the menu, instead of the one of the link
@@ -275,6 +277,69 @@
   function counters() { return list.counters || (list.tally || []).map(function (n) { return [n, "", 1, 0]; }); }
   function shown() { return tally() ? counters().filter(function (c) { return !c[3]; }) : []; }
   function colorOf(c) { return c[1] || COLORS[Math.max(0, counters().indexOf(c)) % COLORS.length]; }
+  // ---- The colour of the tokens, for each distribution. The total has it; a counter with the same
+  // colour shows another one meanwhile (only shown: its own colour stays). Never used: the total is pink.
+  var TOKENS = [["Pink", "#f6869f"], ["Khaki", "#cfc482"], ["Blue", "#3f8fee"]], tones = load("tones", {}), sendingTones = false; // chosen here, not in the sheet yet
+  function toneMap() {
+    var m = {};
+    [(old && old.tones) || [], list.tones || []].forEach(function (l) { l.forEach(function (t) { m[t[0]] = t[1]; }); });
+    return Object.assign(m, tones);
+  }
+  // Chosen before the first token of a day, it belongs to the first distribution of that day
+  function toneOf(m, k, keys) {
+    var day = k.slice(0, 10), c = m[k] || (k.length > 10 && !keys.some(function (x) { return x.length > 10 && x < k && x.slice(0, 10) === day; }) ? m[day] : "");
+    return !c || c === "-" ? "" : c;
+  }
+  function startsNow() { return (list.starts || []).concat(begin ? begin.at : []); }
+  function toneNow() { return list.tones ? toneOf(toneMap(), distNow(), startsNow()) : ""; }
+  function totalColor() { return toneNow() || (list.tones && Object.keys(toneMap()).length ? "#555" : "#f6869f"); }
+  function alike(a, b, far) { return Math.hypot.apply(null, [1, 3, 5].map(function (i) { return parseInt(a.substr(i, 2), 16) - parseInt(b.substr(i, 2), 16); })) < (far || 55); }
+  function paints(all) {
+    var tone = toneNow(), used = all.map(colorOf);
+    return used.slice().map(function (c) {
+      if (!tone || !alike(c, tone)) return c;
+      var other = PALETTE.filter(function (p) { return !used.concat(tone).some(function (u) { return alike(u, p); }) && !TOKENS.some(function (t) { return alike(t[1], p, 80); }); })[0] || c;
+      used.push(other); return other;
+    });
+  }
+  // The one that came after the last colour the time before: pink, khaki, blue, pink: khaki
+  function nextTone(k) {
+    var m = toneMap(), row = Object.keys(m).filter(function (x) { return x < k.slice(0, 10) && m[x] !== "-"; }).sort().map(function (x) { return m[x]; }), last = row.pop(), i = row.lastIndexOf(last);
+    return i < 0 ? "" : row[i + 1] || last;
+  }
+  function showTones(k) {
+    var box = $("edit"), m = toneMap(), keys = startsNow().concat(old ? old.rows.map(function (r) { return r[0]; }) : []), now = toneOf(m, k, keys), next = now ? "" : nextTone(k), dots = el("p");
+    function use(c) {
+      tones[k] = c || "-"; store("tones", tones); box.hidden = true;
+      if (!$("past").hidden) drawPast(); state(); sendTones();
+    }
+    box.textContent = "";
+    box.append(el("button", "Close", function () { box.hidden = true; }), el("h2", "Token colour"), el("small", dayName(k.slice(0, 10)) + " " + k.slice(0, 4) + (k.length > 10 ? ", from " + k.slice(11, 16) : "")));
+    var known = TOKENS.slice(); // another colour used before is offered with the three
+    Object.keys(m).sort().reverse().forEach(function (x) { if (m[x] !== "-" && known.length < 6 && !known.some(function (t) { return t[1] === m[x]; })) known.push(["Other", m[x]]); });
+    known.forEach(function (t) {
+      var b = el("button", t[0], function () { use(t[1]); }); b.className = "tone" + (t[1] === now ? " on" : ""); b.style.background = t[1];
+      b.append(el("small", t[1] === now ? "chosen" : t[1] === next ? "next in the rotation" : "")); box.append(b);
+    });
+    PALETTE.forEach(function (x) { if (known.some(function (t) { return t[1] === x; })) return; var b = el("button", "", function () { use(x); }); b.style.background = x; b.setAttribute("aria-label", "Colour " + x); dots.append(b); });
+    box.append(el("small", "Another colour"), dots);
+    if (now) box.append(el("button", "No colour", function () { use(""); }));
+    box.hidden = false; box.scrollTop = 0;
+  }
+  async function sendTones() {
+    if (sendingTones || !key || !ready || !list.tones) return;
+    sendingTones = true;
+    try {
+      for (var k of Object.keys(tones)) {
+        var c = tones[k], d = await call({ tone: { at: k, color: c } });
+        if (!d.toned) break;
+        if (old) old.tones = (old.tones || []).filter(function (t) { return t[0] !== k; }).concat([[k, c]]);
+        if (d.tones) { list.tones = d.tones; store("list", list); }
+        store("old", old); if (tones[k] === c) delete tones[k]; store("tones", tones);
+      }
+    } catch (e) { /* tried again every 10 seconds */ }
+    sendingTones = false; state();
+  }
   function setCounters(all) {
     if (!all.length || JSON.stringify(all) === JSON.stringify(list.counters)) return;
     list.counters = all; list.tally = shownNames(all); store("list", list);
@@ -405,7 +470,7 @@
   setInterval(renew, 2000);
   function mark() { [].forEach.call($("home").querySelectorAll("footer button"), function (b, i) { b.className = i === pageNo ? "on" : ""; }); }
   function drawHome(total) {
-    var all = shown(), names = all.map(function (c) { return c[0]; }), box = $("home"), looks = JSON.stringify([all, all.map(colorOf), !!list.counters, cards, most, auto]);
+    var all = shown(), names = all.map(function (c) { return c[0]; }), box = $("home"), colors = paints(all), sumColor = totalColor(), looks = JSON.stringify([all, colors, sumColor, !!list.tones, !!list.counters, cards, most, auto]);
     var was = box.hidden;
     box.hidden = !names.length || asking || !!cat || !key; $("newer").hidden = !newer || !!auto || box.hidden;
     $("back").hidden = !cat; if (names.length) $("ret").hidden = $("photo").hidden = true;
@@ -424,7 +489,7 @@
         if (!open || open.hidden || open.contains(e.target)) return;
         e.stopPropagation(); e.preventDefault(); open.hidden = true;
       }, true);
-      sum.className = "sum"; sum.style.background = "#f6869f"; label.append(el("b")); sum.append(el("small"), label, menu); box.append(sum);
+      sum.className = "sum"; sum.style.background = sumColor; if (sumColor === "#555") label.textContent = "total \u00b7 token colour?"; label.append(el("b")); if (list.tones) label.onclick = function () { showTones(distNow()); }; sum.append(el("small"), label, menu); box.append(sum);
       var pages = el("section"), dots = el("footer"), count = Math.ceil(names.length / most[cards]), of = []; // the most on a page; shared evenly: 7 lines are 4 and 3
       for (var k = 0; k < count; k++) (function (k) {
         var many = Math.ceil((names.length - k) / count), one = el("article"), dot = el("button", "\u2022", function () { pages.scrollTo({ left: k * (pages.clientWidth + 10), behavior: "smooth" }); });
@@ -439,7 +504,7 @@
         label.append(el("b"));
         // A double tap on the name or the number is the same as +
         var tapped1 = 0; label.onclick = function (e) { if (e.timeStamp - tapped1 < 350) { tapped1 = 0; more.click(); } else tapped1 = e.timeStamp; };
-        row.style.background = colorOf(all[i]); row.append(less, label, more); if (scan) { held(row, less, name, -1); held(row, more, name, 1); } of[i].page.append(row); if (of[i].wide) row.className = "wide";
+        row.style.background = colors[i]; row.append(less, label, more); if (scan) { held(row, less, name, -1); held(row, more, name, 1); } of[i].page.append(row); if (of[i].wide) row.className = "wide";
       });
       nav.append(el("button", "New distribution", function () { $("zero").onclick(); }), el("button", "History", showPast), el("button", "Counters", showCounters), el("button", "", function () { $("toname").onclick(); }));
       // Each phone has its own layout. The menu stays open: the change is seen after Close
@@ -451,6 +516,7 @@
       if (names.length > 4) pick("Most on a page", ["4", "6", "8"], [4, 6, 8].indexOf(most[cards]), function (i) { most[cards] = [4, 6, 8][i]; });
       nav.append(el("button", "Return old token", function () { openCat("Return old token", true, true); })); nav.lastChild.id = "unused";
       nav.append(el("button", "Undo new distribution", dropStart)); nav.lastChild.id = "drop";
+      if (list.tones) nav.append(el("button", "Token colour", function () { showTones(distNow()); }));
       if (CHOOSE) nav.append(el("button", "Change sheet", showSheet));
       pick("New version of this page", ["Ask first", "Load by itself"], auto, function (i) { auto = i; store("auto", auto); });
       nav.append(el("button", "Update app", function (e) { e.stopPropagation(); update(nav.lastChild); }), el("button", "Close"), el("div")); nav.lastChild.previousSibling.className = "shut"; box.append(nav);
@@ -510,7 +576,7 @@
     box.append(el("button", "Close", function () { if (!changed() || confirm("The new numbers are not saved. Close without saving?")) box.hidden = true; }), el("h2", "Counters"), el("small", "Tap a name to change the counter. − and + change only the number, without a scan, when you tap Save. Hold \u2261 and drag to move it. It changes on all phones."));
     var part = el("section"), wrong = el("div"); wrong.className = "wrong"; wrong.hidden = true; wrong.setAttribute("role", "alert");
     // The total stays on top: it is not one of the rows that can be moved
-    var sum = el("div"), all = el("b"), numbers = [], more1 = {}, keep = el("div"), locked = []; sum.className = "move total"; sum.append(el("span", "total"), all); box.append(sum, part, wrong);
+    var sum = el("div"), all = el("b"), numbers = [], more1 = {}, keep = el("div"), locked = []; sum.className = "move total"; sum.style.background = totalColor(); sum.append(el("span", "total"), all); box.append(sum, part, wrong);
     // What − and + have changed waits here, by name, until Save. The number before stays in sight
     function changed() { return Object.keys(more1).some(function (n) { return more1[n]; }); }
     function put(b, was, plus) { b.textContent = was + plus; if (plus) b.append(el("small", "was " + was)); }
@@ -523,10 +589,10 @@
       keep.hidden = !changed(); locked.forEach(function (b) { b.disabled = changed(); }); // first Save or Undo
     };
     rows.forEach(function (off) {
-      var some = counters().filter(function (c) { return !!c[3] === off; });
+      var some = counters().filter(function (c) { return !!c[3] === off; }), colors = off ? some.map(colorOf) : paints(some);
       if (off && some.length) box.append(el("h2", "Archived"));
-      some.forEach(function (c) {
-        var row = el("div"), b = el("button", c[0], function () { editCounter(c); }); b.className = "one" + (off ? " off" : ""); (off ? b : row).style.background = colorOf(c);
+      some.forEach(function (c, i) {
+        var row = el("div"), b = el("button", c[0], function () { editCounter(c); }); b.className = "one" + (off ? " off" : ""); (off ? b : row).style.background = colors[i];
         b.append(el("small", c[2] ? "scan" : "only count"));
         if (off) { locked.push(b); box.append(b); return; }
         var grip = el("button", "\u2261"); grip.className = "grip"; grip.setAttribute("aria-label", "Move " + c[0]); row.className = "move"; row.counter = c; 
@@ -623,20 +689,25 @@
     function add(names, r) { var n = {}; names.forEach(function (name, i) { if (r[2][i]) n[name] = r[2][i]; }); of[r[0]] = { total: r[1], n: n }; }
     if (old) old.rows.forEach(function (r) { add(old.names, r); });
     (list.past || []).forEach(function (r) { add(names, r); }); add(names, [now, totalNow(), names.map(inCat)]);
-    var keys = Object.keys(of).sort().reverse(), days = {}, size = pastAt.length === 4 ? 7 : 4;
+    var keys = Object.keys(of).sort().reverse(), map = toneMap(), days = {}, size = pastAt.length === 4 ? 7 : 4;
     if (old) old.names.forEach(function (n) { if (names.indexOf(n) < 0) names.push(n); });
     keys.forEach(function (k) { var d = k.slice(0, 10); days[d] = (days[d] || 0) + 1; });
-    function line(title, o, open) {
+    function line(title, o, open, k) {
       var row = el(open ? "button" : "div"), p = el("p");
       p.append(el("span", title), el("b", o.total)); row.append(p);
       names.forEach(function (name) { if (o.n[name]) row.append(el("small", name + ": " + o.n[name])); });
       if (open) { row.className = "open"; row.onclick = function () { pastAt = open; drawPast(true); }; }
+      if (k && list.tones) { // a day: tap it to note or change the colour of its tokens
+        var tone = toneOf(map, k, keys); if (tone) p.lastChild.style.background = tone;
+        row.setAttribute("role", "button"); row.onclick = function () { showTones(k); };
+      }
       box.append(row);
     }
-    function dayLine(k) { var d = k.slice(0, 10); line(dayName(d) + " " + d.slice(0, 4) + (days[d] > 1 && k.length > 10 ? ", " + k.slice(11, 16) : ""), of[k]); }
+    function dayLine(k) { var d = k.slice(0, 10); line(dayName(d) + " " + d.slice(0, 4) + (days[d] > 1 && k.length > 10 ? ", " + k.slice(11, 16) : ""), of[k], "", k); }
     if (pastAt) bar.append(el("button", "\u2039 " + (size === 7 ? "Years" : pastAt.slice(0, 4)), function () { pastAt = size === 7 ? "" : pastAt.slice(0, 4); drawPast(true); }));
     bar.append(el("button", "Close", function () { box.hidden = true; })); box.append(bar);
     if (pastAt) box.append(el("h2", size === 7 ? pastAt : monthName(pastAt)));
+    if (pastAt.length === 7 && list.tones) box.append(el("small", "Tap a day to note the colour of its tokens."));
     if (pastAt.length === 7) keys.forEach(function (k) { if (k.slice(0, 7) === pastAt) dayLine(k); });
     else {
       if (!pastAt) dayLine(now);
@@ -700,6 +771,7 @@
     if (typed.trim() !== no) { alert("That was not " + no + ". Nothing has changed."); return; }
     newStart(false);
     state(); sync(false);
+    if (list.tones) showTones(distNow()); // its tokens may have another colour
   };
   // Started by mistake: the sheet takes the start away, its tokens count for the one before
   async function dropStart() {
@@ -738,6 +810,7 @@
     if (d.icon && d.icon !== load("icon", "")) { store("icon", d.icon); iconName(d.icon); }
     if (begin && d.started === begin.at) { begin = null; store("begin", begin); }
     if (d.counters && tally()) setCounters(d.counters);
+    if (d.tones) list.tones = d.tones;
     if (d.starts) { list.starts = d.starts; store("list", list); }
     if (d.cats && !begin) { cats = d.cats; store("cats", cats); }
     if (d.tokens && !begin) { given = d.tokens; store("given", given); }
@@ -1219,9 +1292,9 @@
       }
     }
     clearTimeout(timer); sending = false; state();
-    if (again) sync(false); else { sendBacks(); sendPhotos(); sendTaps(); }
+    if (again) sync(false); else { sendBacks(); sendPhotos(); sendTaps(); sendTones(); }
   }
-  setInterval(function () { state(); sendTaps(); sendPhotos(); sendBacks(); sendNames(); var stale = Date.now() - listAt > REFRESH_MS; if (queue.length || undos.length || stale || recount || begin || (atHome() && !document.hidden && performance.now() - active < 600000 && Date.now() - askedAt > 20000)) { askedAt = Date.now(); if (!sending) recount = false; sync(stale); } }, 10000);
+  setInterval(function () { state(); sendTaps(); sendTones(); sendPhotos(); sendBacks(); sendNames(); var stale = Date.now() - listAt > REFRESH_MS; if (queue.length || undos.length || stale || recount || begin || (atHome() && !document.hidden && performance.now() - active < 600000 && Date.now() - askedAt > 20000)) { askedAt = Date.now(); if (!sending) recount = false; sync(stale); } }, 10000);
   addEventListener("online", function () { sendPhotos(); sync(true); });
 
   ZXingWASM.prepareZXingModule({
