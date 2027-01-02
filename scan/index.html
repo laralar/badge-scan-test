@@ -92,7 +92,7 @@
   #code { min-height: 56px; padding: 0 14px; border: 1px solid #777; border-radius: 12px; background: #222; font-size: 24px; text-transform: uppercase }
   #enter button { min-height: 56px; border: 0; border-radius: 12px; background: #0b6b35; font-weight: 600 }
   #shot { width: 100%; background: #fff; color: #1c4f9c } #yes { flex: 1 } #choice #yes { background: #fff; color: #5b2a86 } #panel.bad #choice #yes { color: #8c1d1d } #panel.again #choice #yes { color: #9a4d00 } #choice button { flex: 1 }
-  #edit .tone { display: flex; align-items: center; justify-content: space-between; min-height: 66px; border: 4px solid #111; font-size: 20px; color: #111 } #edit .tone.on { border-color: #fff } #edit .tone small { color: #111 }
+  #edit .tone { display: flex; align-items: center; justify-content: space-between; min-height: 66px; border: 4px solid #111; font-size: 20px; color: #111 } #edit .tone.on { border-color: #fff } #edit .none.on { border: 3px solid #fff } #edit .tone small { color: #111 }
   #past b[style] { color: #111; border-radius: 10px; padding: 0 10px }
   #newer { display: flex; align-items: center; gap: 10px; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); background: #1c4f9c } #newer span { flex: 1; line-height: 1.2 }
   #newer button { min-height: 48px; padding: 0 14px; border: 1px solid #fff; border-radius: 12px; background: none; font-weight: 600 } #newer button + button { background: #fff; color: #1c4f9c }
@@ -152,7 +152,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   // Shown on the first screen. Change it with every publication.
-  var PAGE = "2027-01-02 16:00", script = "";
+  var PAGE = "2027-01-02 16:30", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   // Only on the test page: another sheet, chosen in the menu, instead of the one of the link
@@ -307,23 +307,29 @@
     var m = toneMap(), row = Object.keys(m).filter(function (x) { return x < k.slice(0, 10) && m[x] !== "-"; }).sort().map(function (x) { return m[x]; }), last = row.pop(), i = row.lastIndexOf(last);
     return i < 0 ? "" : row[i + 1] || last;
   }
+  // The colour of distribution k; without k: a new distribution, which starts with Start
   function showTones(k) {
-    var box = $("edit"), m = toneMap(), keys = startsNow().concat(old ? old.rows.map(function (r) { return r[0]; }) : []), now = toneOf(m, k, keys), next = now ? "" : nextTone(k), dots = el("p");
-    function use(c) {
-      tones[k] = c || "-"; store("tones", tones); box.hidden = true;
-      if (!$("past").hidden) drawPast(); state(); sendTones();
-    }
+    var box = $("edit"), m = toneMap(), at = k || stamp(new Date()), keys = startsNow().concat(old ? old.rows.map(function (r) { return r[0]; }) : []), now = toneOf(m, at, keys), next = now ? "" : nextTone(at), color = now || next, dots = el("p"), picks = [];
+    function pick(b, c) { b.value = c; picks.push(b); b.onclick = function () { color = c; paint(); }; return b; }
+    function paint() { picks.forEach(function (b) { b.classList.toggle("on", b.value === color); b.setAttribute("aria-pressed", b.value === color); }); }
     box.textContent = "";
-    box.append(el("button", "Close", function () { box.hidden = true; }), el("h2", "Token colour"), el("small", dayName(k.slice(0, 10)) + " " + k.slice(0, 4) + (k.length > 10 ? ", from " + k.slice(11, 16) : "")));
+    box.append(el("h2", k ? "Token colour" : "New distribution"), el("small", k ? dayName(k.slice(0, 10)) + " " + k.slice(0, 4) + (k.length > 10 ? ", from " + k.slice(11, 16) : "")
+      : "For " + dayName(at) + ", counting from 0, on all phones (now " + totalNow() + "). Nothing is deleted. Which colour do the tokens have?"));
     var known = TOKENS.slice(); // another colour used before is offered with the three
     Object.keys(m).sort().reverse().forEach(function (x) { if (m[x] !== "-" && known.length < 6 && !known.some(function (t) { return t[1] === m[x]; })) known.push(["Other", m[x]]); });
     known.forEach(function (t) {
-      var b = el("button", t[0], function () { use(t[1]); }); b.className = "tone" + (t[1] === now ? " on" : ""); b.style.background = t[1];
-      b.append(el("small", t[1] === now ? "chosen" : t[1] === next ? "next in the rotation" : "")); box.append(b);
+      var b = pick(el("button", t[0]), t[1]); b.className = "tone"; b.style.background = t[1];
+      b.append(el("small", t[1] === now ? "now" : t[1] === next ? "next in the rotation" : "")); box.append(b);
     });
-    PALETTE.forEach(function (x) { if (known.some(function (t) { return t[1] === x; })) return; var b = el("button", "", function () { use(x); }); b.style.background = x; b.setAttribute("aria-label", "Colour " + x); dots.append(b); });
-    box.append(el("small", "Another colour"), dots);
-    if (now) box.append(el("button", "No colour", function () { use(""); }));
+    PALETTE.forEach(function (x) { if (known.some(function (t) { return t[1] === x; })) return; var b = pick(el("button", ""), x); b.style.background = x; b.setAttribute("aria-label", "Colour " + x); dots.append(b); });
+    var none = pick(el("button", "No colour"), ""), keep = el("div"); none.className = "none"; keep.className = "keep";
+    keep.append(el("button", "Cancel", function () { box.hidden = true; }), el("button", k ? "Accept" : "Start", function () {
+      box.hidden = true;
+      if (!k) { newStart(false); k = begin.at; }
+      if (color || now) { tones[k] = color || "-"; store("tones", tones); }
+      if (!$("past").hidden) drawPast(); state(); if (begin) sync(false); sendTones();
+    }));
+    keep.lastChild.className = "save"; box.append(el("small", "Another colour"), dots, none, keep); paint();
     box.hidden = false; box.scrollTop = 0;
   }
   async function sendTones() {
@@ -765,13 +771,13 @@
     store("lastAt", Date.now());
   }
   $("zero").onclick = function () {
+    if (list.tones && tally()) { showTones(); return; } // Start or Cancel
     // A number to type: a tap by mistake, or in the pocket, must not do it
     var no = String(10 + Math.floor(Math.random() * 90)), typed = prompt("Start a new distribution for " + dayName(stamp(new Date())) + ", counting from 0, on all phones? Nothing is deleted.\n\nTo confirm, type " + no);
     if (typed === null) return;
     if (typed.trim() !== no) { alert("That was not " + no + ". Nothing has changed."); return; }
     newStart(false);
     state(); sync(false);
-    if (list.tones) showTones(distNow()); // its tokens may have another colour
   };
   // Started by mistake: the sheet takes the start away, its tokens count for the one before
   async function dropStart() {
