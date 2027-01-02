@@ -105,6 +105,7 @@
   #home nav .sets { flex-direction: column; flex-wrap: nowrap; gap: 0; border-radius: 14px; background: #28282b } #home nav p { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 3px 3px 12px } #home nav p + p { border-top: 1px solid #111 }
   #home nav span { flex: 0 0 auto; display: flex; flex-direction: row; gap: 2px; padding: 2px; border-radius: 12px; background: #111 } #home nav span button { flex: 0 0 auto; justify-content: center; min-width: 48px; min-height: 44px; padding: 0 12px; border-radius: 10px; background: none; color: #c9c9cf; font-size: 15px } #home nav span .on { background: #fff; color: #111 }
   #home nav > div { min-height: 17px; text-align: center; font-size: 13px; font-weight: 400; color: #a5a5ab }
+  #edit .current { display: flex; align-items: center; gap: 14px; padding: 10px 14px; border-radius: 14px; background: #28282b } #edit .current div { display: flex; flex-direction: column; gap: 2px } #edit .current b { font-size: 18px } #edit .current i { flex: 0 0 30px; height: 30px; border: 2px solid #fff; border-radius: 50% } #edit .current i.none { border: 2px dashed #c9c9cf }
   #edit .tone { display: flex; align-items: center; justify-content: space-between; min-height: 66px; border: 4px solid #111; font-size: 20px; color: #111 } #edit .tone.on { border-color: #fff } #edit .none.on { border: 3px solid #fff } #edit .tone small { color: #111 }
   #past b[style] { color: #111; border-radius: 10px; padding: 0 10px }
   #newer { display: flex; align-items: center; gap: 10px; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); background: #1c4f9c } #newer span { flex: 1; line-height: 1.2 }
@@ -165,7 +166,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   // Shown on the first screen. Change it with every publication.
-  var PAGE = "2027-01-02 16:45", script = "";
+  var PAGE = "2027-01-02 17:00", script = "";
   // Link: ...#u=<deployment id>. The access code is typed once and kept on the phone.
   var link = new URLSearchParams(location.hash.slice(1)), dep = link.get("u") || "", key = "";
   // Only on the test page: another sheet, chosen in the menu, instead of the one of the link
@@ -320,6 +321,19 @@
     var m = toneMap(), row = Object.keys(m).filter(function (x) { return x < k.slice(0, 10) && m[x] !== "-"; }).sort().map(function (x) { return m[x]; }), last = row.pop(), i = row.lastIndexOf(last);
     return i < 0 ? "" : row[i + 1] || last;
   }
+  // The distribution going on, above the choice for a new one; without one, the last one
+  function nowCard(m, keys) {
+    var from = startAt(stamp(new Date())), at = from || thisDay(), n = totalNow(), on = from || n, card = el("div"), text = el("div"), dot = el("i");
+    if (!on) {
+      var last = (old ? old.rows : []).concat(list.past || []).filter(function (r) { return r[1] && r[0] < at; }).sort(function (a, b) { return a[0] < b[0] ? -1 : 1; }).pop();
+      at = last ? last[0] : ""; n = last ? last[1] : 0;
+    }
+    var tone = at && toneOf(m, at, keys), name = (TOKENS.filter(function (t) { return t[1] === tone; })[0] || [""])[0];
+    text.append(el("small", on ? "Current distribution" : at ? "None going on now. The last one:" : "No distribution yet"));
+    if (at) text.append(el("b", dayName(at) + (at.length > 10 ? ", " + at.slice(11, 16) : "") + " \u00b7 " + n + (n === 1 ? " token" : " tokens")), el("small", tone ? name : "no colour noted"));
+    if (tone) dot.style.background = tone; else dot.className = "none";
+    card.className = "current"; if (at) card.append(dot); card.append(text); return card;
+  }
   // The colour of distribution k; without k: a new distribution, which starts with Start
   function showTones(k) {
     var box = $("edit"), m = toneMap(), at = k || stamp(new Date()), keys = startsNow().concat(old ? old.rows.map(function (r) { return r[0]; }) : []), now = toneOf(m, at, keys), next = now ? "" : nextTone(at), color = now || next, dots = el("p"), picks = [];
@@ -327,12 +341,13 @@
     function paint() { picks.forEach(function (b) { b.classList.toggle("on", b.value === color); b.setAttribute("aria-pressed", b.value === color); }); }
     box.textContent = "";
     box.append(el("h2", k ? "Token colour" : "New distribution"), el("small", k ? dayName(k.slice(0, 10)) + " " + k.slice(0, 4) + (k.length > 10 ? ", from " + k.slice(11, 16) : "")
-      : "For " + dayName(at) + ", counting from 0, on all phones (now " + totalNow() + "). Nothing is deleted. Which colour do the tokens have?"));
+      : "For " + dayName(at) + ", counting from 0, on all phones. Nothing is deleted. Which colour do the new tokens have?"));
+    if (!k) box.firstChild.after(nowCard(m, keys));
     var known = TOKENS.slice(); // another colour used before is offered with the three
     Object.keys(m).sort().reverse().forEach(function (x) { if (m[x] !== "-" && known.length < 6 && !known.some(function (t) { return t[1] === m[x]; })) known.push(["Other", m[x]]); });
     known.forEach(function (t) {
       var b = pick(el("button", t[0]), t[1]); b.className = "tone"; b.style.background = t[1];
-      b.append(el("small", t[1] === now ? "now" : t[1] === next ? "next in the rotation" : "")); box.append(b);
+      b.append(el("small", t[1] === now ? (k ? "now" : "chosen for today") : t[1] === next ? "next in the rotation" : "")); box.append(b);
     });
     PALETTE.forEach(function (x) { if (known.some(function (t) { return t[1] === x; })) return; var b = pick(el("button", ""), x); b.style.background = x; b.setAttribute("aria-label", "Colour " + x); dots.append(b); });
     var none = pick(el("button", "No colour"), ""), keep = el("div"); none.className = "none"; keep.className = "keep";
